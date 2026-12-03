@@ -99,6 +99,14 @@ const server = http.createServer(async (req, res) => {
 
   // Handle /api/tts
   if (url.pathname === '/api/tts') {
+    // CORS for the iOS app (keep in sync with server/ttsMiddleware.js)
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      return res.end();
+    }
     try {
       let text = '';
       let voice = 'vi-VN-HoaiMyNeural';

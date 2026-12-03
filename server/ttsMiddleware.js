@@ -167,6 +167,15 @@ export function createTTSMiddleware() {
       return next();
     }
 
+    // CORS: the iOS app (Capacitor, origin capacitor://localhost) calls this API cross-origin
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      return res.end();
+    }
+
     try {
       // 0. Handle health query
       if (url.searchParams.get('health') === '1') {
