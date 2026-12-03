@@ -15,6 +15,9 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     allowedHosts: true,
+    // The iOS app (origin capacitor://localhost) calls /api/tts cross-origin and sends a POST preflight;
+    // Vite's default CORS only allows localhost origins and answers OPTIONS before our middleware runs.
+    cors: true,
   },
   plugins: [
     react(),

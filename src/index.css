@@ -34,16 +34,17 @@ body,
 
 /* Theme variables are written by App from src/theme/palettes.ts */
 :root {
-  --bg: #fbfaf7;
+  --bg: #f3f5f4;
   --surface: #ffffff;
-  --surface-alt: #f3f0e9;
-  --border: #e8e3d9;
-  --text: #22252b;
-  --muted: #6d717a;
-  --primary: #4a5fd8;
-  --primary-soft: rgba(74, 95, 216, 0.1);
-  --highlight: rgba(255, 205, 86, 0.55);
-  --shadow: 0 6px 24px rgba(40, 36, 28, 0.1);
+  --surface-alt: #eaeeec;
+  --border: #dde3e0;
+  --text: #16201d;
+  --muted: #5f6d69;
+  --primary: #0f766e;
+  --on-primary: #ffffff;
+  --primary-soft: rgba(15, 118, 110, 0.1);
+  --highlight: rgba(250, 204, 21, 0.42);
+  --shadow: 0 8px 28px rgba(22, 32, 29, 0.1);
 }
 
 body {
@@ -202,6 +203,14 @@ body {
 
   .has-active-player {
     padding-bottom: 0 !important;
+  }
+}
+
+/* Touch devices, scroll mode: taps/long-presses are handled by the wrapper (ReaderView), because WebKit does not
+   run listeners on the sandboxed chapter iframe. Native vertical scrolling still happens on .epub-container. */
+@media (pointer: coarse) {
+  .epub-viewer-wrapper:not(.paged) iframe {
+    pointer-events: none;
   }
 }
 

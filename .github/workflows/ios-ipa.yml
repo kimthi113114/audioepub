@@ -27,6 +27,9 @@ jobs:
           npx cap add ios
           npx cap sync ios
 
+      - name: Set app icon
+        run: node scripts/make-ios-icon.mjs
+
       - name: Patch iOS project for background audio
         run: node scripts/patch-ios-audio.mjs ios/App/App
 

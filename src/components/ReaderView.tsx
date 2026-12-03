@@ -59,7 +59,7 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
   playerActive,
   registerChapterControls,
 }) => {
-  const { theme, fontSize, lineHeight, fontFamily, textAlign, readingMode, autoScroll, highlightSentence } =
+  const { theme, fontSize, readingWidth, paddingX, paddingTop, paddingBottom, lineHeight, fontFamily, textAlign, readingMode, autoScroll, highlightSentence } =
     useSettingsStore();
 
   const viewerRef = useRef<HTMLDivElement>(null);
@@ -103,13 +103,21 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
   // margins separately, without placing an overlay in the native scroll path.
   const surfaceTouchRef = useRef<{ x: number; y: number; at: number; moved: boolean } | null>(null);
   const surfaceTouchEndedAtRef = useRef(0);
-  const tapScrollSurface = (target: EventTarget | null) => {
+  // On touch devices the chapter iframe ignores pointer events (see index.css): WebKit never runs listeners
+  // that the parent registers on a sandboxed (no allow-scripts) epub.js iframe, so taps are resolved here
+  // and the sentence under the finger is found with sentenceAtPoint.
+  const surfacePressRef = useRef<{ timer?: number; long: boolean }>({ long: false });
+  const clearSurfacePress = () => {
+    window.clearTimeout(surfacePressRef.current.timer);
+    surfacePressRef.current.timer = undefined;
+  };
+  const tapScrollSurface = (target: EventTarget | null, clientX?: number, clientY?: number) => {
     if (readingModeRef.current !== 'continuous') return;
     const element = target as HTMLElement | null;
     if (element?.closest('a, button, input, select, textarea, [role="button"]')) return;
     const frameDoc = viewerRef.current?.querySelector('iframe')?.contentDocument;
     if (window.getSelection()?.toString() || frameDoc?.getSelection()?.toString()) return;
-    dispatchTap(null);
+    dispatchTap(clientX === undefined || clientY === undefined ? null : sentenceAtPointRef.current(clientX, clientY));
   };
   const sentenceIdxRef = useRef(currentSentenceIndex);
   const keepSentenceRef = useRef<number | null>(null);
@@ -302,6 +310,7 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
   const gestureRef = useRef<{ x: number; y: number; t: number; idx: number | null; long: boolean; timer?: number } | null>(null);
   const lastGestureAtRef = useRef<number>(0);
 
+  const sentenceAtPointRef = useRef<(x: number, y: number) => number | null>(() => null);
   const sentenceAtPoint = useCallback((clientX: number, clientY: number): number | null => {
     const frame = viewerRef.current?.querySelector('iframe');
     const doc = frame?.contentDocument;
@@ -311,6 +320,7 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
     const hit = el?.closest?.('.tts-sentence') as HTMLElement | null;
     return hit ? Number(hit.dataset.ttsIdx) : null;
   }, []);
+  sentenceAtPointRef.current = sentenceAtPoint;
 
   // Page-turn animation on the GPU: scrollLeft jumps instantly, then the (very wide) epub view is
   // translated back by the distance travelled and eased to 0 — both pages are already in that view,
@@ -565,8 +575,8 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
                 'text-align': textAlign || 'justify',
                 hyphens: 'auto',
                 '-webkit-hyphens': 'auto',
-                padding: '24px 24px 64px',
-                'max-width': '780px',
+                padding: `${paddingTop}px ${paddingX}px ${paddingBottom}px`,
+                'max-width': 'none',
                 margin: '0 auto',
                 cursor: 'pointer',
                 'touch-action': 'manipulation',
@@ -1043,8 +1053,9 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
       rendition.themes.override('line-height', `${lineHeight}`);
       rendition.themes.override('font-family', fontFamily);
       rendition.themes.override('text-align', textAlign || 'justify');
+      rendition.themes.override('padding', `${paddingTop}px ${paddingX}px ${paddingBottom}px`);
     } catch (_e) {}
-  }, [theme, fontSize, lineHeight, fontFamily, textAlign]);
+  }, [theme, fontSize, lineHeight, fontFamily, textAlign, paddingX, paddingTop, paddingBottom]);
 
   // Navigation to a specific chapter from TOC
   const handleSelectChapter = (_href: string, index: number) => {
@@ -1091,7 +1102,7 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
       >
         <div
           style={{
-            maxWidth: 860,
+            maxWidth: readingWidth,
             width: '100%',
             margin: '0 auto',
             display: 'flex',
@@ -1139,6 +1150,9 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
           position: 'relative',
           overflow: 'hidden',
           background: pal.page,
+          // Start below the iPhone status bar so scrolling text never runs under the clock / battery
+          paddingTop: 'var(--sat, 0px)',
+          boxSizing: 'border-box',
         }}
       >
         <div
@@ -1148,14 +1162,29 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
             const t = e.touches[0];
             surfaceTouchRef.current = e.touches.length === 1 && t
               ? { x: t.clientX, y: t.clientY, at: Date.now(), moved: false } : null;
+            clearSurfacePress();
+            surfacePressRef.current.long = false;
+            if (readingModeRef.current === 'continuous' && e.touches.length === 1 && t) {
+              const idx = sentenceAtPoint(t.clientX, t.clientY);
+              if (idx !== null) {
+                surfacePressRef.current.timer = window.setTimeout(() => {
+                  surfacePressRef.current.long = true;
+                  longPressRef.current?.(idx);
+                }, 550);
+              }
+            }
           }}
           onTouchMove={(e) => {
             const start = surfaceTouchRef.current;
             const t = e.touches[0];
             if (start && (!t || e.touches.length !== 1 ||
-              Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10)) start.moved = true;
+              Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10)) {
+              start.moved = true;
+              clearSurfacePress();
+            }
           }}
           onTouchCancel={() => {
+            clearSurfacePress();
             surfaceTouchRef.current = null;
             surfaceTouchEndedAtRef.current = Date.now();
           }}
@@ -1163,17 +1192,20 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
             const start = surfaceTouchRef.current;
             surfaceTouchRef.current = null;
             surfaceTouchEndedAtRef.current = Date.now();
-            if (!start || start.moved || e.touches.length || Date.now() - start.at > 500) return;
-            tapScrollSurface(e.target);
+            clearSurfacePress();
+            if (surfacePressRef.current.long) return; // long press already handled
+            const t = e.changedTouches[0];
+            if (!start || !t || start.moved || e.touches.length || Date.now() - start.at > 500) return;
+            tapScrollSurface(e.target, t.clientX, t.clientY);
           }}
           onClick={(e) => {
             if (Date.now() - surfaceTouchEndedAtRef.current < 700) return;
-            tapScrollSurface(e.target);
+            tapScrollSurface(e.target, e.clientX, e.clientY);
           }}
           style={{
             flex: 1,
             width: '100%',
-            maxWidth: 860,
+            maxWidth: readingWidth,
             height: '100%',
             position: 'relative',
           }}
@@ -1196,7 +1228,7 @@ const ReaderViewImpl: React.FC<ReaderViewProps> = ({
               left: '50%',
               transform: 'translateX(-50%)',
               width: '100%',
-              maxWidth: 860,
+              maxWidth: readingWidth,
               zIndex: 20,
               cursor: 'pointer',
               touchAction: 'none',

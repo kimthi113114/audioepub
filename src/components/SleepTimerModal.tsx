@@ -50,13 +50,13 @@ export const SleepTimerModal: React.FC<SleepTimerModalProps> = ({
               textAlign: 'center',
               padding: '20px',
               background: 'var(--primary-soft)',
-              border: '1px solid #bbf7d0',
+              border: '1px solid var(--border)',
               borderRadius: 8,
               marginBottom: 20,
             }}
           >
-            <CheckCircleOutlined style={{ fontSize: 32, color: '#16a34a' }} />
-            <Title level={3} style={{ margin: '8px 0 4px', color: '#15803d' }}>
+            <CheckCircleOutlined style={{ fontSize: 32, color: 'var(--primary)' }} />
+            <Title level={3} style={{ margin: '8px 0 4px', color: 'var(--text)' }}>
               {sleepTimer.targetMode === 'chapter'
                 ? 'Hết chương hiện tại'
                 : formatRemaining(sleepTimer.remainingSeconds)}

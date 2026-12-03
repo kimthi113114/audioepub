@@ -1,3 +1,4 @@
+import { requestTTSBlob } from './ttsRequest';
 import type { KokoroVoiceItem } from '../types';
 import { apiUrl } from '../utils/apiBase';
 export type { KokoroVoiceItem };
@@ -246,7 +247,9 @@ class KokoroClientService {
       throw new Error('Text cannot be empty');
     }
 
-    const response = await fetch(apiUrl('/api/tts'), {
+    // Same transport as Edge/VieNeu: a timeout, and transient failures are retried by the player.
+    // The timeout leaves room for the Python worker's cold start.
+    return requestTTSBlob(apiUrl('/api/tts'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -255,14 +258,7 @@ class KokoroClientService {
         engine: 'kokoro',
         rate: speed,
       }),
-    });
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => 'Network error');
-      throw new Error(`Kokoro TTS failed (${response.status}): ${errText}`);
-    }
-
-    return await response.blob();
+    }, 60000);
   }
 
   public deleteModelCache(): void {

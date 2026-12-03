@@ -77,6 +77,10 @@ export interface ReaderSettings {
   sentenceGapMs: SentenceGapMs;
   theme: AppTheme;
   fontSize: number; // in px: 14 to 32
+  readingWidth: number; // maximum reading area width in px: 480 to 1600
+  paddingX: number; // left/right text padding in px: 8 to 64
+  paddingTop: number; // top text padding in px: 0 to 80
+  paddingBottom: number; // bottom text padding in px: 16 to 160
   lineHeight: number; // 1.4 to 2.2
   fontFamily: string;
   textAlign: 'left' | 'justify';

@@ -12,6 +12,10 @@ interface SettingsStore extends ReaderSettings {
   neuralModelDownloaded: boolean;
   setTheme: (theme: ReaderSettings['theme']) => void;
   setFontSize: (fontSize: number) => void;
+  setReadingWidth: (readingWidth: number) => void;
+  setPaddingX: (paddingX: number) => void;
+  setPaddingTop: (paddingTop: number) => void;
+  setPaddingBottom: (paddingBottom: number) => void;
   setLineHeight: (lineHeight: number) => void;
   setFontFamily: (fontFamily: string) => void;
   setTextAlign: (textAlign: 'left' | 'justify') => void;
@@ -30,6 +34,22 @@ interface SettingsStore extends ReaderSettings {
   resetSettings: () => void;
 }
 
+const DEFAULT_READING_WIDTH = 780; // the text column width before the setting existed
+const clampReadingWidth = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(1600, Math.max(480, value))
+    : DEFAULT_READING_WIDTH;
+
+export const PADDING_LIMITS = {
+  paddingX: { min: 8, max: 64, def: 24 },
+  paddingTop: { min: 0, max: 80, def: 24 },
+  paddingBottom: { min: 16, max: 160, def: 64 },
+} as const;
+const clampPadding = (key: keyof typeof PADDING_LIMITS, value: unknown): number => {
+  const { min, max, def } = PADDING_LIMITS[key];
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : def;
+};
+
 const defaultSettings: ReaderSettings & {
   readingMode: 'continuous' | 'paginated';
   vieneuMode: VieNeuMode;
@@ -40,6 +60,10 @@ const defaultSettings: ReaderSettings & {
 } = {
   theme: 'light',
   fontSize: 18,
+  readingWidth: DEFAULT_READING_WIDTH,
+  paddingX: PADDING_LIMITS.paddingX.def,
+  paddingTop: PADDING_LIMITS.paddingTop.def,
+  paddingBottom: PADDING_LIMITS.paddingBottom.def,
   lineHeight: 1.8,
   fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
   textAlign: 'justify',
@@ -64,6 +88,10 @@ export const useSettingsStore = create<SettingsStore>()(
       ...defaultSettings,
       setTheme: (theme) => set({ theme }),
       setFontSize: (fontSize) => set({ fontSize }),
+      setReadingWidth: (readingWidth) => set({ readingWidth: clampReadingWidth(readingWidth) }),
+      setPaddingX: (v) => set({ paddingX: clampPadding('paddingX', v) }),
+      setPaddingTop: (v) => set({ paddingTop: clampPadding('paddingTop', v) }),
+      setPaddingBottom: (v) => set({ paddingBottom: clampPadding('paddingBottom', v) }),
       setLineHeight: (lineHeight) => set({ lineHeight }),
       setFontFamily: (fontFamily) => set({ fontFamily }),
       setTextAlign: (textAlign) => set({ textAlign }),
@@ -117,6 +145,14 @@ export const useSettingsStore = create<SettingsStore>()(
     }),
     {
       name: 'audioepub-settings-v2',
+      merge: (persisted, current) => {
+        const merged = { ...current, ...(persisted as Partial<SettingsStore> | undefined) };
+        merged.readingWidth = clampReadingWidth(merged.readingWidth);
+        merged.paddingX = clampPadding('paddingX', merged.paddingX);
+        merged.paddingTop = clampPadding('paddingTop', merged.paddingTop);
+        merged.paddingBottom = clampPadding('paddingBottom', merged.paddingBottom);
+        return merged;
+      },
     }
   )
 );

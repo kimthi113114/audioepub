@@ -47,6 +47,9 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  // Stable identity: VoiceModal is memoised
+  const closeVoiceModal = useCallback(() => setIsVoiceModalOpen(false), []);
+
   // References to chapter controls for auto next chapter transition
   const chapterControlsRef = useRef<ChapterControls | null>(null);
   const autoPlayNextChapterRef = useRef<boolean>(false);
@@ -191,6 +194,7 @@ export const App: React.FC = () => {
     style.setProperty('--muted', p.muted);
     style.setProperty('--primary', p.primary);
     style.setProperty('--primary-soft', p.primarySoft);
+    style.setProperty('--on-primary', p.onPrimary);
     style.setProperty('--highlight', p.highlight);
     style.setProperty('--shadow', p.shadow);
     style.colorScheme = theme === 'dark' ? 'dark' : 'light';
@@ -294,12 +298,16 @@ export const App: React.FC = () => {
         colorTextBase: p.text,
         colorTextSecondary: p.muted,
         colorTextDescription: p.muted,
+        colorTextLightSolid: p.onPrimary,
+        colorBgMask: theme === 'dark' ? 'rgba(0, 0, 0, 0.62)' : 'rgba(20, 20, 20, 0.38)',
         borderRadius: 12,
         fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
       },
       components: {
         Button: { fontWeight: 500, primaryShadow: 'none', defaultShadow: 'none' },
         Drawer: { colorBgElevated: p.surface },
+        Modal: { contentBg: p.surface, headerBg: p.surface },
+        Segmented: { trackBg: p.surfaceAlt, itemSelectedBg: p.surface },
       },
     };
   };
@@ -428,7 +436,16 @@ export const App: React.FC = () => {
 
           {/* Mobile Player: Mini-player docked at bottom + bottom sheet (hidden on desktop via CSS) */}
           {currentBook && playerActive && (
-            <div className="mobile-only-player">
+            <div
+              className="mobile-only-player"
+              style={{
+                // Tapping the reader hides the mini-player together with the header / footer
+                transform: chromeVisible || isPlayerSheetOpen ? 'translateY(0)' : 'translateY(110%)',
+                opacity: chromeVisible || isPlayerSheetOpen ? 1 : 0,
+                pointerEvents: chromeVisible || isPlayerSheetOpen ? 'auto' : 'none',
+                transition: 'transform 0.2s ease, opacity 0.2s ease',
+              }}
+            >
               <Player
                 mode="mobile"
                 playbackState={playbackState}
@@ -485,7 +502,7 @@ export const App: React.FC = () => {
           {/* Vietnamese & International Voice Settings Modal (Desktop) */}
           <VoiceModal
             open={isVoiceModalOpen}
-            onClose={() => setIsVoiceModalOpen(false)}
+            onClose={closeVoiceModal}
             voices={voices}
             vietnameseVoices={vietnameseVoices}
             onPreviewVoice={previewVoice}

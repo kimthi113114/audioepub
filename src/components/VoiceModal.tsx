@@ -1,16 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { SERVER_TABS, useServerAvailable } from '../utils/serverStatus';
 import {
   Modal,
   Tabs,
-  List,
   Button,
   Tag,
   Typography,
   Space,
   Input,
   Alert,
-  Tooltip,
   Card,
   Progress,
   message,
@@ -35,9 +33,9 @@ import {
 } from '@ant-design/icons';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { formatVoiceInfo } from '../utils/voiceHelper';
-import { EDGE_VOICES, type EdgeVoice } from '../services/edgeTTSService';
-import { KOKORO_VOICES, type KokoroVoiceItem } from '../services/kokoroClientService';
-import { getVieNeuVoices, type VieNeuVoiceItem } from '../services/vieneuService';
+import { EDGE_VOICES } from '../services/edgeTTSService';
+import { KOKORO_VOICES } from '../services/kokoroClientService';
+import { getVieNeuVoices } from '../services/vieneuService';
 import { TTSServerSetting } from './TTSServerSetting';
 import { VieNeuModeSwitch } from './VieNeuModeSwitch';
 
@@ -55,7 +53,211 @@ interface VoiceModalProps {
   onDownloadKokoroModel?: (onProgress?: (percent: number) => void) => Promise<void>;
 }
 
-export const VoiceModal: React.FC<VoiceModalProps> = ({
+/** The fields the three server-voice lists share. */
+interface RowVoice {
+  id: string;
+  name: string;
+  shortName: string;
+  gender: string;
+  badge: string;
+  color: string;
+  description: string;
+  lang?: string;
+  isRecommended?: boolean;
+}
+
+interface RowAccent {
+  bg: string;
+  border: string;
+  button?: string;
+  recommended: string;
+}
+
+const ACCENTS: Record<'edge' | 'kokoro' | 'vieneu', RowAccent> = {
+  edge: { bg: 'var(--primary-soft)', border: 'var(--primary)', recommended: 'gold' },
+  kokoro: { bg: 'var(--primary-soft)', border: 'var(--primary)', recommended: 'magenta' },
+  vieneu: { bg: 'var(--primary-soft)', border: 'var(--primary)', recommended: 'cyan' },
+};
+
+const EMPTY_STYLE: React.CSSProperties = { textAlign: 'center', padding: 16, color: 'var(--muted)' };
+
+interface VoiceRowProps {
+  voice: RowVoice;
+  accent: RowAccent;
+  isSelected: boolean;
+  isPreviewing: boolean;
+  onPreview: (voice: RowVoice) => void;
+  onSelect: (voice: RowVoice) => void;
+}
+
+// Memoised: typing in the search box, previewing or a re-render of App must not re-render every row.
+const VoiceRow = React.memo<VoiceRowProps>(({ voice, accent, isSelected, isPreviewing, onPreview, onSelect }) => {
+  const female = voice.gender === 'female';
+  return (
+    <div
+      style={{
+        padding: '12px 16px',
+        borderRadius: 10,
+        marginBottom: 8,
+        background: isSelected ? accent.bg : 'var(--surface-alt)',
+        border: isSelected ? `1.5px solid ${accent.border}` : '1px solid var(--border)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
+        <div
+          style={{
+            width: 42,
+            height: 42,
+            borderRadius: '50%',
+            background: female ? 'rgba(224, 85, 159, 0.14)' : 'var(--primary-soft)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+            border: `1.5px solid ${female ? 'rgba(224, 85, 159, 0.45)' : 'var(--primary)'}`,
+          }}
+        >
+          {female ? (
+            <WomanOutlined style={{ color: '#e0559f', fontSize: 20 }} />
+          ) : (
+            <ManOutlined style={{ color: 'var(--primary)', fontSize: 20 }} />
+          )}
+        </div>
+
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text)' }}>{voice.name}</span>
+            {voice.isRecommended && (
+              <Tag color={accent.recommended} style={{ borderRadius: 8, fontWeight: 600 }}>
+                Khuyên dùng
+              </Tag>
+            )}
+            <Tag color={voice.color} style={{ borderRadius: 8, fontWeight: 500 }}>
+              {voice.badge}
+            </Tag>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>
+            {voice.description}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+        <Button
+          icon={<PlayCircleOutlined />}
+          onClick={() => onPreview(voice)}
+          loading={isPreviewing}
+          style={{ borderRadius: 6 }}
+        >
+          Nghe thử
+        </Button>
+        <Button
+          type={isSelected ? 'primary' : 'default'}
+          icon={isSelected ? <CheckOutlined /> : undefined}
+          onClick={() => onSelect(voice)}
+          style={{
+            borderRadius: 6,
+            fontWeight: 600,
+            minWidth: 100,
+            background: isSelected ? accent.button : undefined,
+            borderColor: isSelected ? accent.button : undefined,
+          }}
+        >
+          {isSelected ? 'Đang chọn' : 'Chọn giọng'}
+        </Button>
+      </div>
+    </div>
+  );
+});
+
+const renderPlatformIcon = (voiceName: string) => {
+  const lower = voiceName.toLowerCase();
+  if (lower.includes('apple') || lower.includes('ios') || lower.includes('linh') || lower.includes('an')) {
+    return <AppleOutlined style={{ color: 'var(--text)', fontSize: 16 }} />;
+  }
+  if (lower.includes('microsoft') || lower.includes('windows') || lower.includes('natural')) {
+    return <WindowsOutlined style={{ color: '#0078d4', fontSize: 16 }} />;
+  }
+  if (lower.includes('google') || lower.includes('android')) {
+    return <AndroidOutlined style={{ color: '#34a853', fontSize: 16 }} />;
+  }
+  return <SoundOutlined style={{ color: 'var(--muted)', fontSize: 16 }} />;
+};
+
+interface SystemVoiceRowProps {
+  voice: SpeechSynthesisVoice;
+  compact?: boolean;
+  isSelected: boolean;
+  isPreviewing: boolean;
+  onPreview: (voice: SpeechSynthesisVoice) => void;
+  onSelect: (voice: SpeechSynthesisVoice) => void;
+}
+
+const SystemVoiceRow = React.memo<SystemVoiceRowProps>(
+  ({ voice, compact = false, isSelected, isPreviewing, onPreview, onSelect }) => {
+    const info = compact ? null : formatVoiceInfo(voice);
+    return (
+      <div
+        style={{
+          padding: compact ? '8px 12px' : '10px 14px',
+          borderRadius: compact ? 6 : 8,
+          marginBottom: compact ? 4 : 6,
+          background: isSelected ? 'var(--primary-soft)' : 'var(--surface-alt)',
+          border: compact ? undefined : isSelected ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+          {renderPlatformIcon(voice.name)}
+          {info ? (
+            <div style={{ overflow: 'hidden' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text)' }}>{info.displayName}</span>
+                <Tag color={info.color} style={{ borderRadius: 6, fontSize: 11 }}>
+                  {info.badge}
+                </Tag>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{voice.name}</div>
+            </div>
+          ) : (
+            <>
+              <span>{voice.name}</span>
+              <Tag>{voice.lang}</Tag>
+            </>
+          )}
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+          <Button
+            size="small"
+            icon={<PlayCircleOutlined />}
+            onClick={() => onPreview(voice)}
+            loading={isPreviewing}
+            aria-label="Nghe thử"
+          >
+            {compact ? null : 'Nghe thử'}
+          </Button>
+          <Button
+            type={isSelected ? 'primary' : 'default'}
+            size="small"
+            icon={isSelected && !compact ? <CheckOutlined /> : undefined}
+            onClick={() => onSelect(voice)}
+          >
+            {isSelected ? 'Đang chọn' : 'Chọn'}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+);
+
+const VoiceModalImpl: React.FC<VoiceModalProps> = ({
   open,
   onClose,
   voices,
@@ -147,99 +349,76 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
     return list.filter((v) => v.name.toLowerCase().includes(q) || v.lang.toLowerCase().includes(q));
   }, [voices, vietnameseVoices, systemSearch]);
 
-  // Handle Preview Audio
-  const handlePreviewEdgeVoice = (voice: EdgeVoice) => {
-    setPreviewingURI(voice.id);
-    const sample = voice.lang.startsWith('vi')
+  // Handle Preview Audio. Handlers are stable so the memoised rows only re-render when their own state changes.
+  const markPreviewing = useCallback((uri: string, ms: number) => {
+    setPreviewingURI(uri);
+    setTimeout(() => {
+      setPreviewingURI((current) => (current === uri ? null : current));
+    }, ms);
+  }, []);
+
+  const handlePreviewEdgeVoice = useCallback((voice: RowVoice) => {
+    markPreviewing(voice.id, 4500);
+    const sample = (voice.lang || 'vi').startsWith('vi')
       ? `Xin chào! Tôi là ${voice.shortName}, giọng đọc AI Studio tự nhiên 24 kilô héc trên AudioEpub.`
       : `Hello! I am ${voice.shortName}, reading your audiobook with crystal clear studio quality.`;
     onPreviewVoice(voice.id, sample);
+  }, [markPreviewing, onPreviewVoice]);
 
-    setTimeout(() => {
-      setPreviewingURI((current) => (current === voice.id ? null : current));
-    }, 4500);
-  };
-
-  const handlePreviewKokoroVoice = (voice: KokoroVoiceItem) => {
-    setPreviewingURI(voice.id);
+  const handlePreviewKokoroVoice = useCallback((voice: RowVoice) => {
+    markPreviewing(voice.id, 4500);
     const sample = voice.id.includes('af_heart')
       ? `Hello! I am Heart from Kokoro-82M, running 100% inside your browser.`
       : `Xin chào! Tôi là ${voice.shortName}, giọng đọc Kokoro AI chạy trực tiếp 100% trên trình duyệt của bạn.`;
     onPreviewVoice(voice.id, sample);
+  }, [markPreviewing, onPreviewVoice]);
 
-    setTimeout(() => {
-      setPreviewingURI((current) => (current === voice.id ? null : current));
-    }, 4500);
-  };
-
-  const handlePreviewVieNeuVoice = (voice: VieNeuVoiceItem) => {
-    setPreviewingURI(voice.id);
+  const handlePreviewVieNeuVoice = useCallback((voice: RowVoice) => {
+    markPreviewing(voice.id, 4500);
     const sample = `Xin chào! Tôi là ${voice.shortName}, giọng đọc VieNeu 48 kilô héc độ nét cao, truyền cảm hứng cho từng trang sách.`;
     onPreviewVoice(voice.id, sample);
+  }, [markPreviewing, onPreviewVoice]);
 
-    setTimeout(() => {
-      setPreviewingURI((current) => (current === voice.id ? null : current));
-    }, 4500);
-  };
-
-  const handlePreviewSystemVoice = (voice: SpeechSynthesisVoice) => {
-    setPreviewingURI(voice.voiceURI);
+  const handlePreviewSystemVoice = useCallback((voice: SpeechSynthesisVoice) => {
+    markPreviewing(voice.voiceURI, 4000);
     const info = formatVoiceInfo(voice);
     const sample = `Xin chào! Tôi là ${info.displayName}, giọng đọc trình duyệt trên AudioEpub.`;
     onPreviewVoice(voice.voiceURI, sample);
-
-    setTimeout(() => {
-      setPreviewingURI((current) => (current === voice.voiceURI ? null : current));
-    }, 4000);
-  };
+  }, [markPreviewing, onPreviewVoice]);
 
   // Select Handlers
-  const handleSelectEdgeVoice = (voice: EdgeVoice) => {
+  const handleSelectEdgeVoice = useCallback((voice: RowVoice) => {
     setSelectedVoiceURI(voice.id);
     setTtsEngine('edge');
     setEngineMode('edge');
     message.success(`Đã chọn: ${voice.name}`);
     onClose();
-  };
+  }, [setSelectedVoiceURI, setTtsEngine, setEngineMode, onClose]);
 
-  const handleSelectKokoroVoice = (voice: KokoroVoiceItem) => {
+  const handleSelectKokoroVoice = useCallback((voice: RowVoice) => {
     setSelectedVoiceURI(voice.id);
     setTtsEngine('kokoro');
     setEngineMode('kokoro');
     message.success(`Đã chọn: ${voice.name}`);
     onClose();
-  };
+  }, [setSelectedVoiceURI, setTtsEngine, setEngineMode, onClose]);
 
-  const handleSelectVieNeuVoice = (voice: VieNeuVoiceItem) => {
+  const handleSelectVieNeuVoice = useCallback((voice: RowVoice) => {
     setSelectedVoiceURI(voice.id);
     setTtsEngine('vieneu');
     setEngineMode('vieneu');
     message.success(`Đã chọn: ${voice.name}`);
     onClose();
-  };
+  }, [setSelectedVoiceURI, setTtsEngine, setEngineMode, onClose]);
 
-  const handleSelectSystemVoice = (voice: SpeechSynthesisVoice) => {
+  const handleSelectSystemVoice = useCallback((voice: SpeechSynthesisVoice) => {
     setSelectedVoiceURI(voice.voiceURI);
     setTtsEngine('webspeech');
     setEngineMode('system');
     const info = formatVoiceInfo(voice);
     message.success(`Đã chọn: ${info.displayName}`);
     onClose();
-  };
-
-  const renderPlatformIcon = (voiceName: string) => {
-    const lower = voiceName.toLowerCase();
-    if (lower.includes('apple') || lower.includes('ios') || lower.includes('linh') || lower.includes('an')) {
-      return <AppleOutlined style={{ color: '#000000', fontSize: 16 }} />;
-    }
-    if (lower.includes('microsoft') || lower.includes('windows') || lower.includes('natural')) {
-      return <WindowsOutlined style={{ color: '#078d4', fontSize: 16 }} />;
-    }
-    if (lower.includes('google') || lower.includes('android')) {
-      return <AndroidOutlined style={{ color: '#34a853', fontSize: 16 }} />;
-    }
-    return <SoundOutlined style={{ color: 'var(--muted)', fontSize: 16 }} />;
-  };
+  }, [setSelectedVoiceURI, setTtsEngine, setEngineMode, onClose]);
 
   return (
     <Modal
@@ -253,11 +432,11 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
               width: 36,
               height: 36,
               borderRadius: '50%',
-              background: 'linear-gradient(135deg, #1677ff 0%, #722ed1 100%)',
+              background: 'var(--primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--surface)',
+              color: 'var(--on-primary)',
               fontSize: 18,
             }}
           >
@@ -277,9 +456,10 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
       styles={{
         body: { maxHeight: '74vh', overflowY: 'auto', paddingRight: 6 },
       }}
-      destroyOnClose
+      destroyOnHidden
     >
       <Tabs
+        destroyOnHidden
         activeKey={serverAvailable === false && SERVER_TABS.includes(activeTab) ? 'system' : activeTab}
         onChange={setActiveTab}
         style={{ marginTop: 8 }}
@@ -297,15 +477,15 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                 <Card
                   size="small"
                   style={{
-                    background: 'linear-gradient(135deg, #f0f7ff 0%, #f9f0ff 100%)',
-                    borderColor: '#adc6ff',
+                    background: 'var(--surface-alt)',
+                    borderColor: 'var(--border)',
                     borderRadius: 10,
                   }}
                 >
                   <Space direction="vertical" size={4} style={{ width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <StarFilled style={{ color: '#faad14', fontSize: 16 }} />
-                      <span style={{ fontWeight: 600, color: '#1d39c4', fontSize: 14 }}>
+                      <span style={{ fontWeight: 600, color: 'var(--text)', fontSize: 14 }}>
                         Microsoft Studio Neural (24kHz HD Audio)
                       </span>
                       <Tag color="cyan" style={{ borderRadius: 10, fontWeight: 600 }}>
@@ -331,102 +511,20 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                   style={{ borderRadius: 8 }}
                 />
 
-                <List
-                  dataSource={filteredEdgeVoices}
-                  renderItem={(voice) => {
-                    const isSelected = selectedVoiceURI === voice.id;
-                    const isPreviewing = previewingURI === voice.id;
-
-                    return (
-                      <List.Item
-                        key={voice.id}
-                        style={{
-                          padding: '12px 16px',
-                          borderRadius: 10,
-                          marginBottom: 8,
-                          background: isSelected ? 'var(--primary-soft)' : 'var(--surface-alt)',
-                          border: isSelected ? '1.5px solid var(--primary)' : '1px solid #f1f5f9',
-                          transition: 'all 0.2s ease',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            width: '100%',
-                            gap: 12,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
-                            <div
-                              style={{
-                                width: 42,
-                                height: 42,
-                                borderRadius: '50%',
-                                background: voice.gender === 'female' ? '#fff0f6' : 'var(--primary-soft)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                                border: `1.5px solid ${voice.gender === 'female' ? '#ffadd2' : '#91caff'}`,
-                              }}
-                            >
-                              {voice.gender === 'female' ? (
-                                <WomanOutlined style={{ color: '#eb2f96', fontSize: 20 }} />
-                              ) : (
-                                <ManOutlined style={{ color: 'var(--primary)', fontSize: 20 }} />
-                              )}
-                            </div>
-
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text)' }}>
-                                  {voice.name}
-                                </span>
-                                {voice.isRecommended && (
-                                  <Tag color="gold" style={{ borderRadius: 8, fontWeight: 600 }}>
-                                    Khuyên dùng
-                                  </Tag>
-                                )}
-                                <Tag color={voice.color} style={{ borderRadius: 8, fontWeight: 500 }}>
-                                  {voice.badge}
-                                </Tag>
-                              </div>
-                              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>
-                                {voice.description}
-                              </div>
-                            </div>
-                          </div>
-
-                          <Space size={8} style={{ flexShrink: 0 }}>
-                            <Tooltip title="Nghe thử đoạn mẫu">
-                              <Button
-                                size="middle"
-                                icon={isPreviewing ? <LoadingOutlined /> : <PlayCircleOutlined />}
-                                onClick={() => handlePreviewEdgeVoice(voice)}
-                                loading={isPreviewing}
-                                style={{ borderRadius: 6 }}
-                              >
-                                Nghe thử
-                              </Button>
-                            </Tooltip>
-
-                            <Button
-                              type={isSelected ? 'primary' : 'default'}
-                              size="middle"
-                              icon={isSelected ? <CheckOutlined /> : undefined}
-                              onClick={() => handleSelectEdgeVoice(voice)}
-                              style={{ borderRadius: 6, fontWeight: 600, minWidth: 100 }}
-                            >
-                              {isSelected ? 'Đang chọn' : 'Chọn giọng'}
-                            </Button>
-                          </Space>
-                        </div>
-                      </List.Item>
-                    );
-                  }}
-                />
+                <div>
+                  {filteredEdgeVoices.length === 0 && <div style={EMPTY_STYLE}>Không tìm thấy giọng phù hợp</div>}
+                  {filteredEdgeVoices.map((voice) => (
+                    <VoiceRow
+                      key={voice.id}
+                      voice={voice}
+                      accent={ACCENTS.edge}
+                      isSelected={selectedVoiceURI === voice.id}
+                      isPreviewing={previewingURI === voice.id}
+                      onPreview={handlePreviewEdgeVoice}
+                      onSelect={handleSelectEdgeVoice}
+                    />
+                  ))}
+                </div>
               </div>
             ),
           },
@@ -444,16 +542,16 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                 <Card
                   size="small"
                   style={{
-                    background: 'linear-gradient(135deg, #fff0f6 0%, #f6ffed 100%)',
-                    borderColor: '#ffadd2',
+                    background: 'var(--surface-alt)',
+                    borderColor: 'var(--border)',
                     borderRadius: 10,
                   }}
                 >
                   <Space direction="vertical" size={6} style={{ width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <ThunderboltFilled style={{ color: '#eb2f96', fontSize: 18 }} />
-                        <span style={{ fontWeight: 700, color: '#c41d7f', fontSize: 14 }}>
+                        <ThunderboltFilled style={{ color: 'var(--primary)', fontSize: 18 }} />
+                        <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 14 }}>
                           Kokoro-82M ONNX (100% In-Browser WebGPU)
                         </span>
                       </div>
@@ -485,7 +583,7 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                           padding: '10px 14px',
                           background: 'var(--surface)',
                           borderRadius: 8,
-                          border: '1px solid #ffd6e7',
+                          border: '1px solid var(--border)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
@@ -493,10 +591,10 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                         }}
                       >
                         <div style={{ flex: 1 }}>
-                          <div style={{ fontWeight: 600, fontSize: 13, color: '#c41d7f' }}>
+                          <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>
                             Tải mô hình Kokoro (~85MB) về trình duyệt
                           </div>
-                          <div style={{ fontSize: 11, color: '#8c8c8c' }}>
+                          <div style={{ fontSize: 11, color: 'var(--muted)' }}>
                             Chỉ tải một lần duy nhất, mô hình được lưu vĩnh viễn trong CacheStorage.
                           </div>
                           {isDownloadingKokoro && (
@@ -504,7 +602,7 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                               percent={kokoroProgress}
                               size="small"
                               status="active"
-                              strokeColor={{ from: '#eb2f96', to: '#722ed1' }}
+                              strokeColor="var(--primary)"
                               style={{ marginTop: 6 }}
                             />
                           )}
@@ -524,7 +622,7 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                             }
                           }}
                           style={{
-                            background: 'linear-gradient(135deg, #eb2f96 0%, #722ed1 100%)',
+                            background: 'var(--primary)',
                             border: 'none',
                             fontWeight: 600,
                             borderRadius: 6,
@@ -545,108 +643,20 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                   style={{ borderRadius: 8 }}
                 />
 
-                <List
-                  dataSource={filteredKokoroVoices}
-                  renderItem={(voice) => {
-                    const isSelected = selectedVoiceURI === voice.id;
-                    const isPreviewing = previewingURI === voice.id;
-
-                    return (
-                      <List.Item
-                        key={voice.id}
-                        style={{
-                          padding: '12px 16px',
-                          borderRadius: 10,
-                          marginBottom: 8,
-                          background: isSelected ? '#fff0f6' : 'var(--surface-alt)',
-                          border: isSelected ? '1.5px solid #eb2f96' : '1px solid #f1f5f9',
-                          transition: 'all 0.2s ease',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            width: '100%',
-                            gap: 12,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
-                            <div
-                              style={{
-                                width: 42,
-                                height: 42,
-                                borderRadius: '50%',
-                                background: voice.gender === 'female' ? '#fff0f6' : 'var(--primary-soft)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                                border: `1.5px solid ${voice.gender === 'female' ? '#ffadd2' : '#91caff'}`,
-                              }}
-                            >
-                              {voice.gender === 'female' ? (
-                                <WomanOutlined style={{ color: '#eb2f96', fontSize: 20 }} />
-                              ) : (
-                                <ManOutlined style={{ color: 'var(--primary)', fontSize: 20 }} />
-                              )}
-                            </div>
-
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text)' }}>
-                                  {voice.name}
-                                </span>
-                                {voice.isRecommended && (
-                                  <Tag color="magenta" style={{ borderRadius: 8, fontWeight: 600 }}>
-                                    Khuyên dùng
-                                  </Tag>
-                                )}
-                                <Tag color={voice.color} style={{ borderRadius: 8, fontWeight: 500 }}>
-                                  {voice.badge}
-                                </Tag>
-                              </div>
-                              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>
-                                {voice.description}
-                              </div>
-                            </div>
-                          </div>
-
-                          <Space size={8} style={{ flexShrink: 0 }}>
-                            <Tooltip title="Nghe thử đoạn mẫu">
-                              <Button
-                                size="middle"
-                                icon={isPreviewing ? <LoadingOutlined /> : <PlayCircleOutlined />}
-                                onClick={() => handlePreviewKokoroVoice(voice)}
-                                loading={isPreviewing}
-                                style={{ borderRadius: 6 }}
-                              >
-                                Nghe thử
-                              </Button>
-                            </Tooltip>
-
-                            <Button
-                              type={isSelected ? 'primary' : 'default'}
-                              size="middle"
-                              icon={isSelected ? <CheckOutlined /> : undefined}
-                              onClick={() => handleSelectKokoroVoice(voice)}
-                              style={{
-                                borderRadius: 6,
-                                fontWeight: 600,
-                                minWidth: 100,
-                                background: isSelected ? '#eb2f96' : undefined,
-                                borderColor: isSelected ? '#eb2f96' : undefined,
-                              }}
-                            >
-                              {isSelected ? 'Đang chọn' : 'Chọn giọng'}
-                            </Button>
-                          </Space>
-                        </div>
-                      </List.Item>
-                    );
-                  }}
-                />
+                <div>
+                  {filteredKokoroVoices.length === 0 && <div style={EMPTY_STYLE}>Không tìm thấy giọng phù hợp</div>}
+                  {filteredKokoroVoices.map((voice) => (
+                    <VoiceRow
+                      key={voice.id}
+                      voice={voice}
+                      accent={ACCENTS.kokoro}
+                      isSelected={selectedVoiceURI === voice.id}
+                      isPreviewing={previewingURI === voice.id}
+                      onPreview={handlePreviewKokoroVoice}
+                      onSelect={handleSelectKokoroVoice}
+                    />
+                  ))}
+                </div>
               </div>
             ),
           },
@@ -664,15 +674,15 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                 <Card
                   size="small"
                   style={{
-                    background: 'linear-gradient(135deg, #e6fffb 0%, #f0f5ff 100%)',
-                    borderColor: '#87e8de',
+                    background: 'var(--surface-alt)',
+                    borderColor: 'var(--border)',
                     borderRadius: 10,
                   }}
                 >
                   <Space direction="vertical" size={4} style={{ width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <FireFilled style={{ color: '#13c2c2', fontSize: 18 }} />
-                      <span style={{ fontWeight: 700, color: '#006d75', fontSize: 14 }}>
+                      <FireFilled style={{ color: 'var(--primary)', fontSize: 18 }} />
+                      <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 14 }}>
                         VieNeu-TTS (48kHz Studio Master Audio)
                       </span>
                       <Tag color="cyan" style={{ borderRadius: 10, fontWeight: 600 }}>
@@ -698,108 +708,20 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                   style={{ borderRadius: 8 }}
                 />
 
-                <List
-                  dataSource={filteredVieNeuVoices}
-                  renderItem={(voice) => {
-                    const isSelected = selectedVoiceURI === voice.id;
-                    const isPreviewing = previewingURI === voice.id;
-
-                    return (
-                      <List.Item
-                        key={voice.id}
-                        style={{
-                          padding: '12px 16px',
-                          borderRadius: 10,
-                          marginBottom: 8,
-                          background: isSelected ? '#e6fffb' : 'var(--surface-alt)',
-                          border: isSelected ? '1.5px solid #13c2c2' : '1px solid #f1f5f9',
-                          transition: 'all 0.2s ease',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            width: '100%',
-                            gap: 12,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
-                            <div
-                              style={{
-                                width: 42,
-                                height: 42,
-                                borderRadius: '50%',
-                                background: voice.gender === 'female' ? '#fff0f6' : 'var(--primary-soft)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                                border: `1.5px solid ${voice.gender === 'female' ? '#ffadd2' : '#91caff'}`,
-                              }}
-                            >
-                              {voice.gender === 'female' ? (
-                                <WomanOutlined style={{ color: '#eb2f96', fontSize: 20 }} />
-                              ) : (
-                                <ManOutlined style={{ color: 'var(--primary)', fontSize: 20 }} />
-                              )}
-                            </div>
-
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text)' }}>
-                                  {voice.name}
-                                </span>
-                                {voice.isRecommended && (
-                                  <Tag color="cyan" style={{ borderRadius: 8, fontWeight: 600 }}>
-                                    Khuyên dùng
-                                  </Tag>
-                                )}
-                                <Tag color={voice.color} style={{ borderRadius: 8, fontWeight: 500 }}>
-                                  {voice.badge}
-                                </Tag>
-                              </div>
-                              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3, lineHeight: 1.4 }}>
-                                {voice.description}
-                              </div>
-                            </div>
-                          </div>
-
-                          <Space size={8} style={{ flexShrink: 0 }}>
-                            <Tooltip title="Nghe thử đoạn mẫu">
-                              <Button
-                                size="middle"
-                                icon={isPreviewing ? <LoadingOutlined /> : <PlayCircleOutlined />}
-                                onClick={() => handlePreviewVieNeuVoice(voice)}
-                                loading={isPreviewing}
-                                style={{ borderRadius: 6 }}
-                              >
-                                Nghe thử
-                              </Button>
-                            </Tooltip>
-
-                            <Button
-                              type={isSelected ? 'primary' : 'default'}
-                              size="middle"
-                              icon={isSelected ? <CheckOutlined /> : undefined}
-                              onClick={() => handleSelectVieNeuVoice(voice)}
-                              style={{
-                                borderRadius: 6,
-                                fontWeight: 600,
-                                minWidth: 100,
-                                background: isSelected ? '#13c2c2' : undefined,
-                                borderColor: isSelected ? '#13c2c2' : undefined,
-                              }}
-                            >
-                              {isSelected ? 'Đang chọn' : 'Chọn giọng'}
-                            </Button>
-                          </Space>
-                        </div>
-                      </List.Item>
-                    );
-                  }}
-                />
+                <div>
+                  {filteredVieNeuVoices.length === 0 && <div style={EMPTY_STYLE}>Không tìm thấy giọng phù hợp</div>}
+                  {filteredVieNeuVoices.map((voice) => (
+                    <VoiceRow
+                      key={voice.id}
+                      voice={voice}
+                      accent={ACCENTS.vieneu}
+                      isSelected={selectedVoiceURI === voice.id}
+                      isPreviewing={previewingURI === voice.id}
+                      onPreview={handlePreviewVieNeuVoice}
+                      onSelect={handleSelectVieNeuVoice}
+                    />
+                  ))}
+                </div>
               </div>
             ),
           },
@@ -853,73 +775,18 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                       Không tìm thấy giọng tiếng Việt nào trong hệ thống
                     </div>
                   ) : (
-                    <List
-                      dataSource={filteredSystemVNVoices}
-                      renderItem={(voice) => {
-                        const isSelected = selectedVoiceURI === voice.voiceURI;
-                        const isPreviewing = previewingURI === voice.voiceURI;
-                        const info = formatVoiceInfo(voice);
-
-                        return (
-                          <List.Item
-                            key={voice.voiceURI}
-                            style={{
-                              padding: '10px 14px',
-                              borderRadius: 8,
-                              marginBottom: 6,
-                              background: isSelected ? 'var(--primary-soft)' : 'var(--surface-alt)',
-                              border: isSelected ? '1.5px solid var(--primary)' : '1px solid #f1f5f9',
-                            }}
-                          >
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                width: '100%',
-                                gap: 10,
-                              }}
-                            >
-                              <Space align="center" size={10} style={{ flex: 1, minWidth: 0 }}>
-                                {renderPlatformIcon(voice.name)}
-                                <div style={{ overflow: 'hidden' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                    <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text)' }}>
-                                      {info.displayName}
-                                    </span>
-                                    <Tag color={info.color} style={{ borderRadius: 6, fontSize: 11 }}>
-                                      {info.badge}
-                                    </Tag>
-                                  </div>
-                                  <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-                                    {voice.name}
-                                  </div>
-                                </div>
-                              </Space>
-
-                              <Space size={6}>
-                                <Button
-                                  size="small"
-                                  icon={isPreviewing ? <LoadingOutlined /> : <PlayCircleOutlined />}
-                                  onClick={() => handlePreviewSystemVoice(voice)}
-                                  loading={isPreviewing}
-                                >
-                                  Nghe thử
-                                </Button>
-                                <Button
-                                  type={isSelected ? 'primary' : 'default'}
-                                  size="small"
-                                  icon={isSelected ? <CheckOutlined /> : undefined}
-                                  onClick={() => handleSelectSystemVoice(voice)}
-                                >
-                                  {isSelected ? 'Đang chọn' : 'Chọn'}
-                                </Button>
-                              </Space>
-                            </div>
-                          </List.Item>
-                        );
-                      }}
-                    />
+                    <div>
+                      {filteredSystemVNVoices.map((voice) => (
+                        <SystemVoiceRow
+                          key={voice.voiceURI}
+                          voice={voice}
+                          isSelected={selectedVoiceURI === voice.voiceURI}
+                          isPreviewing={previewingURI === voice.voiceURI}
+                          onPreview={handlePreviewSystemVoice}
+                          onSelect={handleSelectSystemVoice}
+                        />
+                      ))}
+                    </div>
                   )}
                 </div>
 
@@ -928,48 +795,19 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                     <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--muted)', marginBottom: 8 }}>
                       <GlobalOutlined style={{ marginRight: 6 }} /> Giọng Quốc Tế ({otherVoices.length})
                     </div>
-                    <List
-                      dataSource={otherVoices.slice(0, 20)}
-                      renderItem={(voice) => {
-                        const isSelected = selectedVoiceURI === voice.voiceURI;
-                        const isPreviewing = previewingURI === voice.voiceURI;
-
-                        return (
-                          <List.Item
-                            key={voice.voiceURI}
-                            style={{
-                              padding: '8px 12px',
-                              borderRadius: 6,
-                              marginBottom: 4,
-                              background: isSelected ? 'var(--primary-soft)' : 'var(--surface-alt)',
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                              <Space size={8}>
-                                {renderPlatformIcon(voice.name)}
-                                <span>{voice.name}</span>
-                                <Tag>{voice.lang}</Tag>
-                              </Space>
-                              <Space size={6}>
-                                <Button
-                                  size="small"
-                                  icon={isPreviewing ? <LoadingOutlined /> : <PlayCircleOutlined />}
-                                  onClick={() => handlePreviewSystemVoice(voice)}
-                                  loading={isPreviewing}
-                                />
-                                <Button
-                                  size="small"
-                                  type={isSelected ? 'primary' : 'default'}
-                                  onClick={() => handleSelectSystemVoice(voice)}
-                                >
-                                  {isSelected ? 'Đang chọn' : 'Chọn'}
-                                </Button>
-                              </Space>
-                            </div>
-                          </List.Item>
-                        );
-                      }}
-                    />
+                    <div>
+                      {otherVoices.slice(0, 20).map((voice) => (
+                        <SystemVoiceRow
+                          key={voice.voiceURI}
+                          voice={voice}
+                          compact
+                          isSelected={selectedVoiceURI === voice.voiceURI}
+                          isPreviewing={previewingURI === voice.voiceURI}
+                          onPreview={handlePreviewSystemVoice}
+                          onSelect={handleSelectSystemVoice}
+                        />
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -980,3 +818,6 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
     </Modal>
   );
 };
+
+// Memoised: App re-renders on every sentence and sleep-timer tick while this dialog is mounted.
+export const VoiceModal = React.memo(VoiceModalImpl);

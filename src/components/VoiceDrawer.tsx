@@ -217,10 +217,10 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
   const renderPlatformIcon = (voiceName: string) => {
     const lower = voiceName.toLowerCase();
     if (lower.includes('apple') || lower.includes('ios') || lower.includes('linh') || lower.includes('an')) {
-      return <AppleOutlined style={{ color: '#000000', fontSize: 16 }} />;
+      return <AppleOutlined style={{ color: 'var(--text)', fontSize: 16 }} />;
     }
     if (lower.includes('microsoft') || lower.includes('windows') || lower.includes('natural')) {
-      return <WindowsOutlined style={{ color: '#078d4', fontSize: 16 }} />;
+      return <WindowsOutlined style={{ color: '#0078d4', fontSize: 16 }} />;
     }
     if (lower.includes('google') || lower.includes('android')) {
       return <AndroidOutlined style={{ color: '#34a853', fontSize: 16 }} />;
@@ -241,7 +241,7 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
         </div>
       }
       styles={{
-        header: { padding: '12px 16px', borderBottom: '1px solid #f0f0f0' },
+        header: { padding: '12px 16px', borderBottom: '1px solid var(--border)' },
         body: { padding: '12px 14px', overflowY: 'auto' },
       }}
       rootStyle={{ borderRadius: '16px 16px 0 0' }}
@@ -265,15 +265,15 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                 <Card
                   size="small"
                   style={{
-                    background: 'linear-gradient(135deg, #f0f7ff 0%, #f9f0ff 100%)',
-                    borderColor: '#adc6ff',
+                    background: 'var(--surface-alt)',
+                    borderColor: 'var(--border)',
                     borderRadius: 8,
                   }}
                 >
                   <Space direction="vertical" size={2} style={{ width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <StarFilled style={{ color: '#faad14', fontSize: 14 }} />
-                      <span style={{ fontWeight: 600, color: '#1d39c4', fontSize: 13 }}>
+                      <span style={{ fontWeight: 600, color: 'var(--text)', fontSize: 13 }}>
                         Microsoft Studio Neural (24kHz HD)
                       </span>
                     </div>
@@ -307,7 +307,7 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                           borderRadius: 8,
                           marginBottom: 8,
                           background: isSelected ? 'var(--primary-soft)' : 'var(--surface-alt)',
-                          border: isSelected ? '1.5px solid var(--primary)' : '1px solid #f1f5f9',
+                          border: isSelected ? '1.5px solid var(--primary)' : '1px solid var(--border)',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 10 }}>
@@ -317,16 +317,16 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                                 width: 36,
                                 height: 36,
                                 borderRadius: '50%',
-                                background: voice.gender === 'female' ? '#fff0f6' : 'var(--primary-soft)',
+                                background: voice.gender === 'female' ? 'rgba(224, 85, 159, 0.14)' : 'var(--primary-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 flexShrink: 0,
-                                border: `1px solid ${voice.gender === 'female' ? '#ffadd2' : '#91caff'}`,
+                                border: `1px solid ${voice.gender === 'female' ? 'rgba(224, 85, 159, 0.45)' : 'var(--primary)'}`,
                               }}
                             >
                               {voice.gender === 'female' ? (
-                                <WomanOutlined style={{ color: '#eb2f96', fontSize: 18 }} />
+                                <WomanOutlined style={{ color: '#e0559f', fontSize: 18 }} />
                               ) : (
                                 <ManOutlined style={{ color: 'var(--primary)', fontSize: 18 }} />
                               )}
@@ -389,16 +389,16 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                 <Card
                   size="small"
                   style={{
-                    background: 'linear-gradient(135deg, #fff0f6 0%, #f6ffed 100%)',
-                    borderColor: '#ffadd2',
+                    background: 'var(--surface-alt)',
+                    borderColor: 'var(--border)',
                     borderRadius: 8,
                   }}
                 >
                   <Space direction="vertical" size={4} style={{ width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <ThunderboltFilled style={{ color: '#eb2f96', fontSize: 16 }} />
-                        <span style={{ fontWeight: 700, color: '#c41d7f', fontSize: 13 }}>
+                        <ThunderboltFilled style={{ color: 'var(--primary)', fontSize: 16 }} />
+                        <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 13 }}>
                           Kokoro-82M WebGPU (100% In-Browser)
                         </span>
                       </div>
@@ -419,7 +419,7 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                             percent={kokoroProgress}
                             size="small"
                             status="active"
-                            strokeColor={{ from: '#eb2f96', to: '#722ed1' }}
+                            strokeColor="var(--primary)"
                             style={{ marginBottom: 6 }}
                           />
                         )}
@@ -438,7 +438,7 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                             }
                           }}
                           style={{
-                            background: 'linear-gradient(135deg, #eb2f96 0%, #722ed1 100%)',
+                            background: 'var(--primary)',
                             border: 'none',
                             fontWeight: 600,
                             borderRadius: 6,
@@ -473,8 +473,8 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                           padding: '10px 12px',
                           borderRadius: 8,
                           marginBottom: 8,
-                          background: isSelected ? '#fff0f6' : 'var(--surface-alt)',
-                          border: isSelected ? '1.5px solid #eb2f96' : '1px solid #f1f5f9',
+                          background: isSelected ? 'var(--primary-soft)' : 'var(--surface-alt)',
+                          border: isSelected ? '1.5px solid var(--primary)' : '1px solid var(--border)',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 10 }}>
@@ -484,16 +484,16 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                                 width: 36,
                                 height: 36,
                                 borderRadius: '50%',
-                                background: voice.gender === 'female' ? '#fff0f6' : 'var(--primary-soft)',
+                                background: voice.gender === 'female' ? 'rgba(224, 85, 159, 0.14)' : 'var(--primary-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 flexShrink: 0,
-                                border: `1px solid ${voice.gender === 'female' ? '#ffadd2' : '#91caff'}`,
+                                border: `1px solid ${voice.gender === 'female' ? 'rgba(224, 85, 159, 0.45)' : 'var(--primary)'}`,
                               }}
                             >
                               {voice.gender === 'female' ? (
-                                <WomanOutlined style={{ color: '#eb2f96', fontSize: 18 }} />
+                                <WomanOutlined style={{ color: '#e0559f', fontSize: 18 }} />
                               ) : (
                                 <ManOutlined style={{ color: 'var(--primary)', fontSize: 18 }} />
                               )}
@@ -532,8 +532,8 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                               style={{
                                 fontWeight: 600,
                                 minHeight: 38,
-                                background: isSelected ? '#eb2f96' : undefined,
-                                borderColor: isSelected ? '#eb2f96' : undefined,
+                                background: undefined,
+                                borderColor: undefined,
                               }}
                             >
                               {isSelected ? 'Chọn' : 'Dùng'}
@@ -561,15 +561,15 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                 <Card
                   size="small"
                   style={{
-                    background: 'linear-gradient(135deg, #e6fffb 0%, #f0f5ff 100%)',
-                    borderColor: '#87e8de',
+                    background: 'var(--surface-alt)',
+                    borderColor: 'var(--border)',
                     borderRadius: 8,
                   }}
                 >
                   <Space direction="vertical" size={2} style={{ width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <FireFilled style={{ color: '#13c2c2', fontSize: 16 }} />
-                      <span style={{ fontWeight: 700, color: '#006d75', fontSize: 13 }}>
+                      <FireFilled style={{ color: 'var(--primary)', fontSize: 16 }} />
+                      <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 13 }}>
                         VieNeu-TTS (48kHz Master HD)
                       </span>
                     </div>
@@ -602,8 +602,8 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                           padding: '10px 12px',
                           borderRadius: 8,
                           marginBottom: 8,
-                          background: isSelected ? '#e6fffb' : 'var(--surface-alt)',
-                          border: isSelected ? '1.5px solid #13c2c2' : '1px solid #f1f5f9',
+                          background: isSelected ? 'var(--primary-soft)' : 'var(--surface-alt)',
+                          border: isSelected ? '1.5px solid var(--primary)' : '1px solid var(--border)',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 10 }}>
@@ -613,16 +613,16 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                                 width: 36,
                                 height: 36,
                                 borderRadius: '50%',
-                                background: voice.gender === 'female' ? '#fff0f6' : 'var(--primary-soft)',
+                                background: voice.gender === 'female' ? 'rgba(224, 85, 159, 0.14)' : 'var(--primary-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 flexShrink: 0,
-                                border: `1px solid ${voice.gender === 'female' ? '#ffadd2' : '#91caff'}`,
+                                border: `1px solid ${voice.gender === 'female' ? 'rgba(224, 85, 159, 0.45)' : 'var(--primary)'}`,
                               }}
                             >
                               {voice.gender === 'female' ? (
-                                <WomanOutlined style={{ color: '#eb2f96', fontSize: 18 }} />
+                                <WomanOutlined style={{ color: '#e0559f', fontSize: 18 }} />
                               ) : (
                                 <ManOutlined style={{ color: 'var(--primary)', fontSize: 18 }} />
                               )}
@@ -661,8 +661,8 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                               style={{
                                 fontWeight: 600,
                                 minHeight: 38,
-                                background: isSelected ? '#13c2c2' : undefined,
-                                borderColor: isSelected ? '#13c2c2' : undefined,
+                                background: undefined,
+                                borderColor: undefined,
                               }}
                             >
                               {isSelected ? 'Chọn' : 'Dùng'}
@@ -721,7 +721,7 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                           borderRadius: 6,
                           marginBottom: 6,
                           background: isSelected ? 'var(--primary-soft)' : 'var(--surface-alt)',
-                          border: isSelected ? '1px solid var(--primary)' : '1px solid #f1f5f9',
+                          border: isSelected ? '1px solid var(--primary)' : '1px solid var(--border)',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 8 }}>

@@ -26,7 +26,29 @@ export const ReaderSettingsSheet: React.FC<Props> = ({ open, onClose }) => {
   const {
     theme, setTheme, readingMode, setReadingMode, fontSize, setFontSize,
     lineHeight, setLineHeight, fontFamily, setFontFamily, textAlign, setTextAlign,
+    readingWidth, setReadingWidth, paddingX, setPaddingX, paddingTop, setPaddingTop,
+    paddingBottom, setPaddingBottom,
   } = useSettingsStore();
+  // Dragging only updates the label; the store (and so the book layout) changes once on release.
+  const [draftWidth, setDraftWidth] = React.useState<number | null>(null);
+  const shownWidth = draftWidth ?? readingWidth;
+  const [draftPad, setDraftPad] = React.useState<{ x?: number; top?: number; bottom?: number }>({});
+  const shownX = draftPad.x ?? paddingX;
+  const shownTop = draftPad.top ?? paddingTop;
+  const shownBottom = draftPad.bottom ?? paddingBottom;
+  const padSlider = (
+    key: 'x' | 'top' | 'bottom', label: string, value: number, min: number, max: number, commit: (v: number) => void,
+  ) => (
+    <Slider
+      min={min}
+      max={max}
+      step={2}
+      value={value}
+      onChange={(v) => setDraftPad((d) => ({ ...d, [key]: v }))}
+      onChangeComplete={(v) => { commit(v); setDraftPad((d) => ({ ...d, [key]: undefined })); }}
+      ariaLabelForHandle={label}
+    />
+  );
 
   return (
     <Drawer
@@ -69,6 +91,32 @@ export const ReaderSettingsSheet: React.FC<Props> = ({ open, onClose }) => {
           <Slider style={{ flex: 1 }} min={14} max={32} step={2} value={fontSize} onChange={setFontSize} />
           <Button aria-label="Tăng cỡ chữ" onClick={() => setFontSize(Math.min(32, fontSize + 2))} style={{ width: 44, height: 44 }}>A+</Button>
         </div>
+      </Row>
+      <Row label={`Chiều rộng vùng đọc: ${shownWidth}px`}>
+        <Slider
+          min={480}
+          max={1600}
+          step={20}
+          value={shownWidth}
+          onChange={setDraftWidth}
+          onChangeComplete={(v) => { setReadingWidth(v); setDraftWidth(null); }}
+          ariaLabelForHandle="Chiều rộng vùng đọc"
+        />
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          Tự co vừa màn hình trên điện thoại.
+        </Text>
+      </Row>
+      <Row label={`Lề trái/phải: ${shownX}px`}>
+        {padSlider('x', 'Lề trái phải', shownX, 8, 64, setPaddingX)}
+      </Row>
+      <Row label={`Lề trên: ${shownTop}px`}>
+        {padSlider('top', 'Lề trên', shownTop, 0, 80, setPaddingTop)}
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          Đã tự tránh thanh trạng thái của iPhone; đây là lề thêm.
+        </Text>
+      </Row>
+      <Row label={`Lề dưới: ${shownBottom}px`}>
+        {padSlider('bottom', 'Lề dưới', shownBottom, 16, 160, setPaddingBottom)}
       </Row>
       <Row label={`Giãn dòng: ${lineHeight.toFixed(1)}`}>
         <Slider min={1.4} max={2.4} step={0.1} value={lineHeight} onChange={setLineHeight} />

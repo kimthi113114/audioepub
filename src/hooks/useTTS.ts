@@ -61,6 +61,10 @@ const makeSilentWavUrl = (): string => {
   return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
 };
 
+// Speed is applied once, by audio.playbackRate. Servers always synthesise at normal speed, so a
+// rate change takes effect at once and the server cache is shared between speeds.
+const SYNTH_RATE = 1;
+
 // pause events are asynchronous: playback intent may already be true again when an
 // intentional source swap's pause event arrives. Account for each actual pause.
 const internalPauses = new WeakMap<HTMLAudioElement, number>();
@@ -287,6 +291,9 @@ export function useTTS(
   const resumePositionRef = useRef<number | null>(null);
   const chapterTransitionRef = useRef(false);
   const userGesturePrimeRef = useRef(false);
+  // Wall-clock end of the timed sleep timer: background tabs throttle setInterval, so ticks cannot be counted.
+  const sleepDeadlineRef = useRef(0);
+  const stopRef = useRef<() => void>(() => {});
   const invalidatePlayback = useCallback(() => {
     playbackGenerationRef.current += 1;
     if (sentenceGapTimerRef.current !== null) clearTimeout(sentenceGapTimerRef.current);
@@ -649,20 +656,17 @@ export function useTTS(
   const advanceToNext = useCallback(
     (currentIdx: number, naturalCompletion = false) => {
       const list = sentencesRef.current;
+      const timerState = sleepTimerRef.current;
+      if (timerState.isActive && timerState.targetMode === 'time' && Date.now() >= sleepDeadlineRef.current) {
+        // The countdown tick may be throttled while the screen is locked; sentence ends are not.
+        stopRef.current();
+        setSleepTimer((prev) => ({ ...prev, isActive: false, remainingSeconds: 0 }));
+        return;
+      }
       if (currentIdx >= list.length - 1) {
         // Last sentence in chapter
-        const timerState = sleepTimerRef.current;
-        if (timerState.isActive && timerState.targetMode === 'chapter') {
-          onPlaybackCancelledRef.current?.();
-          setPlaybackState('idle');
-          isPlayingRef.current = false;
-          setSleepTimer((prev) => ({ ...prev, isActive: false, remainingSeconds: 0 }));
-          return;
-        }
-
-        // A false result means there is no next chapter (end of book).
-        const completeChapter = () => {
-          if (onChapterCompleteRef.current?.() !== false) return;
+        // Nothing follows: release the audio session, the silent keep-alive loop and the lock-screen state.
+        const endPlayback = () => {
           onPlaybackCancelledRef.current?.();
           isPlayingRef.current = false;
           chapterTransitionRef.current = false;
@@ -683,6 +687,17 @@ export function useTTS(
           currentBlobUrlRef.current = null;
           stopKeepAlive();
           try { navigator.mediaSession.playbackState = 'none'; } catch {}
+        };
+
+        if (timerState.isActive && timerState.targetMode === 'chapter') {
+          endPlayback();
+          setSleepTimer((prev) => ({ ...prev, isActive: false, remainingSeconds: 0 }));
+          return;
+        }
+
+        // A false result means there is no next chapter (end of book).
+        const completeChapter = () => {
+          if (onChapterCompleteRef.current?.() === false) endPlayback();
         };
         // Auto trigger next chapter transition with natural audio pause (Decision 1: Option A, 450ms)
         if (onChapterCompleteRef.current) {
@@ -709,8 +724,7 @@ export function useTTS(
           return;
         }
 
-        setPlaybackState('idle');
-        isPlayingRef.current = false;
+        endPlayback();
         return;
       }
 
@@ -790,7 +804,7 @@ export function useTTS(
       if (generation !== crossChapterGenerationRef.current || !nextSentences?.length) return;
 
       const voice = selectedVoiceURI || 'vi-VN-HoaiMyNeural';
-      const rate = speechRate;
+      const rate = SYNTH_RATE;
       const pitch = speechPitch;
 
       const items = new Map<number, CrossChapterItem>();
@@ -822,7 +836,7 @@ export function useTTS(
     } finally {
       if (generation === crossChapterGenerationRef.current) isPrefetchingCrossChapterRef.current = false;
     }
-  }, [selectedVoiceURI, speechRate, speechPitch]);
+  }, [selectedVoiceURI, speechPitch]);
 
   // 4. Core Speech Engines
   // A0. Microsoft Edge-TTS Studio Neural Engine (24kHz MP3 + Lookahead Queue)
@@ -857,7 +871,7 @@ export function useTTS(
           blobUrl = (await queue.get(idx)?.promise) || '';
         } else {
           blobUrl = await queue.prefetch(idx, textToSpeak, (txt) =>
-            fetchEdgeTTSBlob(txt, voice, speechRate, speechPitch)
+            fetchEdgeTTSBlob(txt, voice, SYNTH_RATE, speechPitch)
           );
         }
 
@@ -896,7 +910,7 @@ export function useTTS(
             const cleanAhead = normalizeSentenceForTTS(rawAhead);
             queue
               .prefetch(nextIdx, cleanAhead, (txt) =>
-                fetchEdgeTTSBlob(txt, voice, speechRate, speechPitch)
+                fetchEdgeTTSBlob(txt, voice, SYNTH_RATE, speechPitch)
               )
               .catch((err) => {
                 console.warn('[Edge Lookahead] Prefetch warning:', err);
@@ -983,7 +997,7 @@ export function useTTS(
           blobUrl = (await queue.get(idx)?.promise) || '';
         } else {
           blobUrl = await queue.prefetch(idx, textToSpeak, (txt) =>
-            kokoroService.synthesize(txt, voiceKey, speechRate)
+            kokoroService.synthesize(txt, voiceKey, SYNTH_RATE)
           );
         }
 
@@ -1018,7 +1032,7 @@ export function useTTS(
           const cleanAhead = normalizeSentenceForTTS(rawAhead);
           queue
             .prefetch(nextIdx, cleanAhead, (txt) =>
-              kokoroService.synthesize(txt, voiceKey, speechRate)
+              kokoroService.synthesize(txt, voiceKey, SYNTH_RATE)
             )
             .catch((err) => {
               console.warn('[Kokoro Lookahead] Prefetch error:', err);
@@ -1103,7 +1117,7 @@ export function useTTS(
           const cleanAhead = normalizeSentenceForTTS(rawAhead);
           queue
             .prefetchSerial(i, cleanAhead, (txt) =>
-              fetchVieNeuTTSBlob(txt, voiceKey, speechRate, speechPitch)
+              fetchVieNeuTTSBlob(txt, voiceKey, SYNTH_RATE, speechPitch)
             )
             .catch((err) => {
               if (err?.message !== 'cancelled') console.warn('[VieNeu Lookahead] Prefetch error:', err);
@@ -1175,6 +1189,8 @@ export function useTTS(
       } catch (error) {
         if (!ownsPlayback()) return;
         console.error('[VieNeu TTS] Error synthesizing sentence:', error);
+        // Drop the queued lookahead so the retry of THIS sentence is synthesised first, not after them.
+        if (error instanceof TTSConnectionError) queue.clear();
         handleEngineFailure(idx, error, 'VieNeu');
       }
     },
@@ -1196,12 +1212,12 @@ export function useTTS(
         return;
       }
 
-      const textToSpeak = list[idx].trim();
-      if (!textToSpeak) {
-        // Empty sentence: skip immediately
+      const rawText = list[idx].trim();
+      if (!rawText || !/[\p{L}\p{N}]/u.test(rawText)) {
         advanceToNext(idx);
         return;
       }
+      const textToSpeak = normalizeSentenceForTTS(rawText);
 
       setPlaybackState('loading');
       const speakerId = selectedVoiceURI.startsWith('piper:')
@@ -1638,6 +1654,10 @@ export function useTTS(
     }
   }, [stopKeepAlive, invalidatePlayback, clearCrossChapterPrefetch]);
 
+  useEffect(() => {
+    stopRef.current = stop;
+  }, [stop]);
+
   const nextSentence = useCallback(() => {
     resumePositionRef.current = null;
     const nextIdx = Math.min(sentencesRef.current.length - 1, currentSentenceIndexRef.current + 1);
@@ -1732,6 +1752,7 @@ export function useTTS(
     }
 
     const totalSec = Math.floor(duration * 60);
+    sleepDeadlineRef.current = Date.now() + totalSec * 1000;
     setSleepTimer({
       isActive: true,
       totalSeconds: totalSec,
@@ -1754,13 +1775,13 @@ export function useTTS(
     if (!sleepTimer.isActive || sleepTimer.targetMode !== 'time') return;
 
     timerIntervalRef.current = window.setInterval(() => {
-      setSleepTimer((prev) => {
-        if (!prev.isActive || prev.remainingSeconds <= 1) {
-          stop();
-          return { ...prev, isActive: false, remainingSeconds: 0 };
-        }
-        return { ...prev, remainingSeconds: prev.remainingSeconds - 1 };
-      });
+      const remaining = Math.ceil((sleepDeadlineRef.current - Date.now()) / 1000);
+      if (remaining <= 0) {
+        stop();
+        setSleepTimer((prev) => ({ ...prev, isActive: false, remainingSeconds: 0 }));
+        return;
+      }
+      setSleepTimer((prev) => (prev.isActive ? { ...prev, remainingSeconds: remaining } : prev));
     }, 1000);
 
     return () => {
@@ -1900,7 +1921,7 @@ export function useTTS(
       if (voiceURI.startsWith('kokoro:')) {
         const voiceKey = voiceURI.replace('kokoro:', '');
         try {
-          const blob = await kokoroService.synthesize(sampleText, voiceKey, speechRate);
+          const blob = await kokoroService.synthesize(sampleText, voiceKey, SYNTH_RATE);
           if (previewUrlRef.current) {
             URL.revokeObjectURL(previewUrlRef.current);
             previewUrlRef.current = null;
@@ -1938,7 +1959,7 @@ export function useTTS(
       if (voiceURI.startsWith('vieneu:')) {
         const voiceKey = voiceURI.replace('vieneu:', '');
         try {
-          const blob = await fetchVieNeuTTSBlob(sampleText, voiceKey, speechRate, speechPitch);
+          const blob = await fetchVieNeuTTSBlob(sampleText, voiceKey, SYNTH_RATE, speechPitch);
           if (previewUrlRef.current) {
             URL.revokeObjectURL(previewUrlRef.current);
             previewUrlRef.current = null;
@@ -1985,7 +2006,7 @@ export function useTTS(
 
       if (isEdge) {
         try {
-          const blob = await fetchEdgeTTSBlob(sampleText, voiceURI, speechRate, speechPitch);
+          const blob = await fetchEdgeTTSBlob(sampleText, voiceURI, SYNTH_RATE, speechPitch);
           if (previewUrlRef.current) {
             URL.revokeObjectURL(previewUrlRef.current);
             previewUrlRef.current = null;

@@ -16,6 +16,8 @@ export interface Palette {
   muted: string;
   primary: string;
   primarySoft: string;
+  /** Text / icons placed on a `primary` background */
+  onPrimary: string;
   /** Highlight of the sentence being spoken */
   highlight: string;
   highlightText?: string;
@@ -25,51 +27,54 @@ export interface Palette {
 }
 
 export const PALETTES: Record<ThemeName, Palette> = {
-  // Warm paper white with a calm indigo accent
+  // Clean cool white, near-black ink, deep teal accent
   light: {
-    page: '#fbfaf7',
+    page: '#f3f5f4',
     surface: '#ffffff',
-    surfaceAlt: '#f3f0e9',
-    border: '#e8e3d9',
-    text: '#22252b',
-    reading: '#2b2f36',
-    muted: '#6d717a',
-    primary: '#4a5fd8',
-    primarySoft: 'rgba(74, 95, 216, 0.10)',
-    highlight: 'rgba(255, 205, 86, 0.55)',
-    bar: 'rgba(255, 255, 255, 0.85)',
-    shadow: '0 6px 24px rgba(40, 36, 28, 0.10)',
+    surfaceAlt: '#eaeeec',
+    border: '#dde3e0',
+    text: '#16201d',
+    reading: '#1e2725',
+    muted: '#5f6d69',
+    primary: '#0f766e',
+    primarySoft: 'rgba(15, 118, 110, 0.10)',
+    onPrimary: '#ffffff',
+    highlight: 'rgba(250, 204, 21, 0.42)',
+    bar: 'rgba(255, 255, 255, 0.9)',
+    shadow: '0 8px 28px rgba(22, 32, 29, 0.10)',
   },
-  // Old book paper, brown ink, terracotta accent
+  // Aged paper, dark-brown ink, burnt-orange accent
   sepia: {
-    page: '#f3ead7',
-    surface: '#faf3e3',
-    surfaceAlt: '#ebe0c6',
-    border: '#dccfae',
-    text: '#43362a',
-    reading: '#4a3b2b',
-    muted: '#86745b',
-    primary: '#b4561f',
-    primarySoft: 'rgba(180, 86, 31, 0.12)',
-    highlight: 'rgba(205, 124, 42, 0.32)',
-    bar: 'rgba(250, 243, 227, 0.88)',
-    shadow: '0 6px 24px rgba(90, 62, 24, 0.14)',
+    page: '#efe4cb',
+    surface: '#f8efda',
+    surfaceAlt: '#e7d9b9',
+    border: '#d6c59d',
+    text: '#382b1e',
+    reading: '#433322',
+    muted: '#7a674c',
+    primary: '#a3471a',
+    primarySoft: 'rgba(163, 71, 26, 0.12)',
+    onPrimary: '#fff8ea',
+    highlight: 'rgba(214, 138, 48, 0.36)',
+    bar: 'rgba(248, 239, 218, 0.9)',
+    shadow: '0 8px 28px rgba(86, 58, 22, 0.16)',
   },
-  // Deep blue-black, easy on the eyes at night
+  // Neutral charcoal (no blue cast), warm reading text, amber accent
   dark: {
-    page: '#0f1115',
-    surface: '#171a21',
-    surfaceAlt: '#1f232c',
-    border: '#2b303b',
-    text: '#dde1e8',
-    reading: '#cdd2db',
-    muted: '#8a92a2',
-    primary: '#8aa8ff',
-    primarySoft: 'rgba(138, 168, 255, 0.14)',
-    highlight: 'rgba(138, 168, 255, 0.34)',
-    highlightText: '#ffffff',
-    bar: 'rgba(23, 26, 33, 0.85)',
-    shadow: '0 6px 24px rgba(0, 0, 0, 0.5)',
+    page: '#121213',
+    surface: '#1b1b1e',
+    surfaceAlt: '#26262a',
+    border: '#35353b',
+    text: '#ededee',
+    reading: '#d9d5cc',
+    muted: '#9c9ba4',
+    primary: '#e8b46a',
+    primarySoft: 'rgba(232, 180, 106, 0.14)',
+    onPrimary: '#1b1b1e',
+    highlight: 'rgba(232, 180, 106, 0.28)',
+    highlightText: '#fff6e5',
+    bar: 'rgba(27, 27, 30, 0.9)',
+    shadow: '0 8px 28px rgba(0, 0, 0, 0.55)',
   },
 };
 
