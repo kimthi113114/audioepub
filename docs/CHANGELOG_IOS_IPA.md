@@ -5,6 +5,19 @@ Mỗi version một mục. Các sửa chưa phát hành ghi ở "Chưa phát hà
 ## Chưa phát hành
 (trống)
 
+## v0.1.6
+- **VieNeu nâng cao (Turbo) không theo kịp khi nghe tốc độ 2.0; muốn đọc trước 5 câu thay vì 2.**
+  - Nguyên nhân: tốc độ nghe do app tăng bằng `audio.playbackRate`, server luôn tổng hợp ở tốc độ thường. Ở 2.0 server phải tổng hợp nhanh hơn 2 lần thời lượng âm thanh, nhưng một worker Turbo trên CPU 8 nhân chỉ đạt khoảng 1,3–1,4 lần.
+  - Đo thử trên máy (8 nhân vật lý, 16 luồng): 1 worker (8 luồng) 1,38 lần; **2 worker (mỗi worker 4 luồng) 2,4–2,5 lần**; 3 worker 2,5–2,9 lần nhưng RAM còn lại chỉ 1,5 GB. Chọn 2 worker.
+  - Backend (`server/ttsMiddleware.js`): thay worker đơn bằng nhóm worker (mặc định 2, cổng 5055 và 5056, mỗi worker `TORCH_THREADS` = số nhân / số worker). Chia việc cho worker đang rảnh hơn, vòng tròn khi bằng nhau; worker chết được đánh dấu và khởi động lại ở yêu cầu sau. Health gộp (`workers`, `workers_up`). Header `X-TTS-Worker` cho biết worker nào xử lý. Biến môi trường: `TTS_WORKERS`, `TTS_THREADS`, `TTS_WORKER_BASE_PORT`, `VIENEU_PRELOAD` (mặc định `v3turbo`, `none` để tắt).
+  - Worker (`server/tts_worker.py`): đọc `PORT`, `TORCH_THREADS`; nạp sẵn model VieNeu lúc khởi động theo `VIENEU_PRELOAD` để worker thứ hai không bị đứng ở câu đầu.
+  - App: đọc trước 5 câu (trước là 2 với Edge). Edge chạy tối đa 3 yêu cầu cùng lúc, VieNeu 2 (khớp 2 worker). `LookaheadQueue.prefetchSerial` giờ giới hạn theo `setConcurrency(n)` thay vì chỉ một yêu cầu một lần; có thêm 2 kiểm thử.
+  - Đo qua server thật sau khi sửa: VieNeu Turbo 8 câu, 2 câu cùng lúc: **2,52 lần thời gian thực** (đủ cho 2.0, dư khoảng 25%); Edge 5 yêu cầu cùng lúc đều thành công, mỗi yêu cầu khoảng 1 giây.
+  - Ghi chú đo: ban đầu thấy 1,8 lần là do công cụ đo (Python gọi `localhost` trên Windows bị chậm thêm 2 giây vì thử IPv6 trước); dùng `127.0.0.1` thì ra số đúng.
+  - Tốn RAM: mỗi worker khoảng 2,1 GB (đã nạp Turbo). Phải khởi động lại worker cũ (đã làm trên máy này) để nhận cấu hình mới.
+  - Thêm `docker/server.mjs`: backend độc lập dùng lại middleware (chuẩn bị cho image Docker, chưa đóng gói).
+- Chưa làm: bỏ giọng Kokoro (đang chờ xác nhận), image Docker.
+
 ## v0.1.5
 - **Chạm giữa màn hình ở chế độ cuộn không ẩn/hiện header và footer; muốn ẩn luôn player** (báo lỗi từ iPhone; chế độ lật trang vẫn đúng).
   - Nguyên nhân (tái hiện được bằng Playwright WebKit giả lập iPhone): epub.js tạo iframe chương với `sandbox="allow-same-origin"` (không có `allow-scripts`). WebKit **không chạy** bất kỳ listener nào gắn vào tài liệu của iframe đó, kể cả listener do trang cha gắn, nên mọi cú chạm/nhấn giữ trong iframe không bao giờ tới `handleTap`. Chrome/Edge thì chạy bình thường nên kiểm thử Chromium không thấy. Chế độ lật trang đúng vì dùng lớp phủ ở trang cha.

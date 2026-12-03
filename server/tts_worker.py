@@ -148,7 +148,16 @@ def load_vieneu(mode: str):
 @app.on_event("startup")
 def startup_event():
     init_kokoro()
-    # VieNeu is loaded lazily on the first request (see load_vieneu)
+    # VieNeu is loaded on the first request unless VIENEU_PRELOAD names a mode: with several workers a cold
+    # one would otherwise stall the first sentence it is handed for the whole model load.
+    preload = os.environ.get("VIENEU_PRELOAD", "").strip()
+    if preload in VIENEU_MODES:
+        def _preload():
+            try:
+                load_vieneu(preload)
+            except Exception as e:
+                logger.error("VieNeu preload failed: %s", e)
+        threading.Thread(target=_preload, name="vieneu-preload", daemon=True).start()
 
 class TTSRequest(BaseModel):
     text: str
@@ -294,4 +303,8 @@ def tts_endpoint(req: TTSRequest):
     return Response(content=wav_bytes, media_type="audio/wav")
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=5055, log_level="info")
+    # Several workers run side by side (see server/ttsMiddleware.js): each gets its own port and a share of the CPU
+    threads = int(os.environ.get("TORCH_THREADS", "0") or 0)
+    if threads > 0:
+        torch.set_num_threads(threads)
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "5055")), log_level="info")

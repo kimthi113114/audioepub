@@ -1,10 +1,37 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { spawn } from 'child_process';
 import path from 'path';
+import os from 'os';
 
-// In-Memory LRU Cache for synthesized audio buffers
+// In-memory LRU cache for synthesized audio, bounded by size: one 48 kHz WAV sentence can be ~1 MB.
 const MAX_CACHE_ENTRIES = 800;
+const MAX_CACHE_BYTES = 128 * 1024 * 1024;
 const audioCache = new Map();
+let audioCacheBytes = 0;
+
+function cacheGet(key) {
+  const hit = audioCache.get(key);
+  if (!hit) return null;
+  // Map keeps insertion order: re-insert so the oldest entry is the least recently used.
+  audioCache.delete(key);
+  audioCache.set(key, hit);
+  return hit;
+}
+
+function cachePut(key, buffer, mimeType) {
+  const old = audioCache.get(key);
+  if (old) {
+    audioCacheBytes -= old.buffer.length;
+    audioCache.delete(key);
+  }
+  audioCache.set(key, { buffer, mimeType });
+  audioCacheBytes += buffer.length;
+  while (audioCache.size > 1 && (audioCache.size > MAX_CACHE_ENTRIES || audioCacheBytes > MAX_CACHE_BYTES)) {
+    const [oldestKey, oldest] = audioCache.entries().next().value;
+    audioCache.delete(oldestKey);
+    audioCacheBytes -= oldest.buffer.length;
+  }
+}
 
 // Map of pre-initialized Edge-TTS instances per voice: { tts, lastUsed }
 const ttsInstances = new Map();
@@ -83,67 +110,125 @@ async function synthesizeEdgeAudio(targetVoice, cleanText, rateStr, pitchStr) {
   }
 }
 
-// Local Python Worker Manager
-const WORKER_URL = 'http://127.0.0.1:5055';
-let workerStarting = false;
-let workerProcess = null;
+// Local Python worker pool. Several workers side by side give VieNeu Turbo more than 2x real-time throughput
+// (measured on 8 cores: one worker ~1.4x, two ~2.4x), which listening at speed 2.0 needs. Each worker gets its own
+// port and a share of the cores. Override with TTS_WORKERS / TTS_THREADS / TTS_WORKER_BASE_PORT / VIENEU_PRELOAD.
+const WORKER_COUNT = Math.max(1, parseInt(process.env.TTS_WORKERS || '2', 10) || 2);
+const WORKER_BASE_PORT = parseInt(process.env.TTS_WORKER_BASE_PORT || '5055', 10) || 5055;
+const WORKER_THREADS =
+  parseInt(process.env.TTS_THREADS || '', 10) ||
+  Math.max(2, Math.floor(Math.max(1, os.cpus().length / 2) / WORKER_COUNT));
+// Model loaded by every worker at start so the second worker is not cold when it gets its first sentence.
+// 'none' skips it (workers then load on first use).
+const VIENEU_PRELOAD = process.env.VIENEU_PRELOAD ?? 'v3turbo';
 
-async function checkWorkerHealth() {
+const workers = Array.from({ length: WORKER_COUNT }, (_, index) => ({
+  index,
+  port: WORKER_BASE_PORT + index,
+  url: `http://127.0.0.1:${WORKER_BASE_PORT + index}`,
+  starting: false,
+  ready: false,
+  inflight: 0,
+}));
+let workerRoundRobin = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function checkWorkerHealth(worker) {
   try {
-    const res = await fetch(`${WORKER_URL}/health`, {
+    const res = await fetch(`${worker.url}/health`, {
       signal: AbortSignal.timeout(1200),
     });
     if (res.ok) {
       const data = await res.json();
+      worker.ready = true;
       return data;
     }
   } catch {}
+  worker.ready = false;
   return null;
 }
 
-async function ensureWorkerRunning() {
-  const health = await checkWorkerHealth();
-  if (health) return true;
+async function ensureWorker(worker) {
+  if (await checkWorkerHealth(worker)) return true;
 
-  if (workerStarting) {
-    for (let i = 0; i < 30; i++) {
-      await new Promise((r) => setTimeout(r, 600));
-      const h = await checkWorkerHealth();
-      if (h) return true;
+  if (worker.starting) {
+    for (let i = 0; i < 60; i++) {
+      await sleep(600);
+      if (await checkWorkerHealth(worker)) return true;
     }
     return false;
   }
 
-  workerStarting = true;
+  worker.starting = true;
   try {
-    console.log('[TTS Middleware] Launching local python TTS worker (server/tts_worker.py)...');
+    console.log(`[TTS Middleware] Launching python TTS worker #${worker.index} on :${worker.port} (${WORKER_THREADS} threads)...`);
     const workerScript = path.resolve(process.cwd(), 'server', 'tts_worker.py');
-    workerProcess = spawn('python', [workerScript], {
+    const child = spawn('python', [workerScript], {
       detached: true,
       stdio: 'ignore',
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+      env: {
+        ...process.env,
+        PYTHONIOENCODING: 'utf-8',
+        PORT: String(worker.port),
+        TORCH_THREADS: String(WORKER_THREADS),
+        VIENEU_PRELOAD: VIENEU_PRELOAD === 'none' ? '' : VIENEU_PRELOAD,
+      },
     });
-    workerProcess.unref();
+    child.unref();
 
-    for (let i = 0; i < 35; i++) {
-      await new Promise((r) => setTimeout(r, 600));
-      const h = await checkWorkerHealth();
-      if (h) {
-        console.log('[TTS Middleware] Local python TTS worker is ready!');
-        workerStarting = false;
+    for (let i = 0; i < 60; i++) {
+      await sleep(600);
+      if (await checkWorkerHealth(worker)) {
+        console.log(`[TTS Middleware] Python TTS worker #${worker.index} is ready!`);
         return true;
       }
     }
   } catch (err) {
-    console.error('[TTS Middleware] Failed to spawn python TTS worker:', err);
+    console.error(`[TTS Middleware] Failed to spawn python TTS worker #${worker.index}:`, err);
   } finally {
-    workerStarting = false;
+    worker.starting = false;
   }
   return false;
 }
 
-// Ensure worker is checked/started at boot
-ensureWorkerRunning().catch(() => {});
+/** Least busy worker that is up; ties go round-robin so equal workers share the load. */
+function pickReadyWorker() {
+  let best = null;
+  for (let k = 0; k < workers.length; k++) {
+    const w = workers[(workerRoundRobin + k) % workers.length];
+    if (w.ready && (!best || w.inflight < best.inflight)) best = w;
+  }
+  workerRoundRobin = (workerRoundRobin + 1) % workers.length;
+  return best;
+}
+
+/** Waits for any worker (starting all of them if needed); the others keep starting in the background. */
+async function acquireWorker() {
+  let worker = pickReadyWorker();
+  if (worker) return worker;
+  workers.forEach((w) => ensureWorker(w).catch(() => {}));
+  for (let i = 0; i < 60; i++) {
+    await sleep(500);
+    worker = pickReadyWorker();
+    if (worker) return worker;
+  }
+  return null;
+}
+
+async function checkPoolHealth() {
+  const all = await Promise.all(workers.map((w) => checkWorkerHealth(w)));
+  const up = all.filter(Boolean);
+  if (!up.length) return null;
+  return {
+    kokoro_ready: up.some((h) => h.kokoro_ready),
+    vieneu_ready: up.some((h) => h.vieneu_ready),
+    workers: WORKER_COUNT,
+    workers_up: up.length,
+  };
+}
+
+// Ensure the workers are checked/started at boot
+workers.forEach((w) => ensureWorker(w).catch(() => {}));
 
 const KOKORO_VOICE_KEYS = [
   'diem_trinh', 'mai_linh', 'hung_thinh', 'ngoc_huyen',
@@ -179,7 +264,7 @@ export function createTTSMiddleware() {
     try {
       // 0. Handle health query
       if (url.searchParams.get('health') === '1') {
-        const health = await checkWorkerHealth();
+        const health = await checkPoolHealth();
         res.setHeader('Content-Type', 'application/json');
         return res.end(
           JSON.stringify({
@@ -252,8 +337,8 @@ export function createTTSMiddleware() {
 
       // Check Cache
       const cacheKey = `${engine}:${mode}:${voice}:${rate.toFixed(2)}:${pitch.toFixed(2)}:${cleanText}`;
-      if (audioCache.has(cacheKey)) {
-        const cached = audioCache.get(cacheKey);
+      const cached = cacheGet(cacheKey);
+      if (cached) {
         res.setHeader('Content-Type', cached.mimeType || 'audio/mpeg');
         res.setHeader('Content-Length', cached.buffer.length);
         res.setHeader('X-Cache', 'HIT');
@@ -278,12 +363,17 @@ export function createTTSMiddleware() {
 
       // Handle Kokoro or VieNeu via local Python worker
       if (isKokoro || isVieNeu) {
-        const workerReady = await ensureWorkerRunning();
-        if (workerReady) {
+        const worker = await acquireWorker();
+        if (worker) {
+          worker.inflight++;
+          res.setHeader('X-TTS-Worker', String(worker.index));
+          res.once('close', () => {
+            worker.inflight--;
+          });
           const reqEngine = isKokoro ? 'kokoro' : 'vieneu';
           let reqVoice = voiceLower.replace(/^(kokoro|vieneu):/, '');
 
-          const resp = await fetch(`${WORKER_URL}/tts`, {
+          const resp = await fetch(`${worker.url}/tts`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -293,31 +383,32 @@ export function createTTSMiddleware() {
               speed: rate,
               mode: isVieNeu && mode ? mode : undefined,
             }),
+          }).catch((err) => {
+            worker.ready = false; // re-checked (and restarted if needed) by the next request
+            throw err;
           });
 
           if (resp.ok) {
             const arrBuf = await resp.arrayBuffer();
             const rawBuf = Buffer.from(arrBuf);
 
-            // Put in cache
-            if (audioCache.size >= MAX_CACHE_ENTRIES) {
-              const firstKey = audioCache.keys().next().value;
-              audioCache.delete(firstKey);
-            }
-            audioCache.set(cacheKey, { buffer: rawBuf, mimeType: 'audio/wav' });
+            cachePut(cacheKey, rawBuf, 'audio/wav');
 
             res.setHeader('Content-Type', 'audio/wav');
             res.setHeader('Content-Length', rawBuf.length);
             res.setHeader('X-Cache', 'MISS');
             res.setHeader('Cache-Control', 'public, max-age=86400');
             return res.end(rawBuf);
-          } else {
-            const errStr = await resp.text();
-            console.error(`[TTS Worker] Error response (${resp.status}):`, errStr);
           }
-        } else {
-          console.warn('[TTS Middleware] Worker not available for Kokoro/VieNeu');
+          // Never answer in another engine's voice: report the failure and let the client retry or pause.
+          const errStr = await resp.text();
+          console.error(`[TTS Worker] Error response (${resp.status}):`, errStr);
+          res.statusCode = resp.status >= 400 && resp.status < 500 ? resp.status : 502;
+          return res.end(`TTS worker error: ${errStr.slice(0, 300)}`);
         }
+        console.warn('[TTS Middleware] Worker not available for Kokoro/VieNeu');
+        res.statusCode = 503;
+        return res.end('TTS worker is not ready');
       }
 
       // 2. Microsoft Studio / Edge-TTS Engine (Hoài My, Nam Minh, Jenny)
@@ -336,12 +427,7 @@ export function createTTSMiddleware() {
 
       const audioBuffer = await synthesizeEdgeAudio(targetEdgeVoice, cleanText, rateStr, pitchStr);
 
-      // Put in cache
-      if (audioCache.size >= MAX_CACHE_ENTRIES) {
-        const firstKey = audioCache.keys().next().value;
-        audioCache.delete(firstKey);
-      }
-      audioCache.set(cacheKey, { buffer: audioBuffer, mimeType: 'audio/mpeg' });
+      cachePut(cacheKey, audioBuffer, 'audio/mpeg');
 
       res.setHeader('Content-Type', 'audio/mpeg');
       res.setHeader('Content-Length', audioBuffer.length);

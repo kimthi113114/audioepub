@@ -16,22 +16,50 @@ export interface QueuedAudioItem {
 
 export class LookaheadQueue {
   private queue: Map<number, QueuedAudioItem> = new Map();
-  public readonly maxLookaheadDepth: number = 2; // Prefetch up to 2 sentences ahead
+  public readonly maxLookaheadDepth: number = 5; // Prefetch up to 5 sentences ahead
   private activeBlobUrls: Set<string> = new Set();
-  // Serial executor for slow engines (VieNeu): one synthesis at a time so the sentence needed next
-  // is not slowed down by prefetches of later sentences. Bumped on clear() to drop queued work.
-  private serial: Promise<unknown> = Promise.resolve();
+  // Ordered executor for slow engines (VieNeu, Edge): requests start strictly in call order, at most
+  // `concurrency` at a time, so the sentence needed next is not slowed down by prefetches of later ones.
+  // Bumped on clear() to drop queued work.
+  private concurrency = 1;
+  private active = 0;
+  private pending: Array<() => void> = [];
   private generation = 0;
+
+  /** How many prefetchSerial() requests may run at once (1 = strictly one after the other). */
+  public setConcurrency(n: number): void {
+    this.concurrency = Math.max(1, Math.floor(n) || 1);
+    this.pump();
+  }
+
+  private pump(): void {
+    while (this.active < this.concurrency && this.pending.length > 0) this.pending.shift()!();
+  }
 
   private enqueueSerial<T>(task: () => Promise<T>): Promise<T> {
     const gen = this.generation;
-    const run = () => (gen !== this.generation ? Promise.reject(new Error('cancelled')) : task());
-    const p = this.serial.then(run, run);
-    this.serial = p.catch(() => undefined);
-    return p;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.push(() => {
+        if (gen !== this.generation) {
+          reject(new Error('cancelled'));
+          return;
+        }
+        this.active++;
+        Promise.resolve()
+          .then(task)
+          .then(resolve, reject)
+          .finally(() => {
+            if (gen === this.generation) {
+              this.active--;
+              this.pump();
+            }
+          });
+      });
+      this.pump();
+    });
   }
 
-  /** Like prefetch(), but synthesises strictly in call order, one request at a time. */
+  /** Like prefetch(), but starts requests strictly in call order, at most `concurrency` at a time. */
   public prefetchSerial(
     index: number,
     text: string,
@@ -197,6 +225,9 @@ export class LookaheadQueue {
     this.activeBlobUrls.clear();
     this.queue.clear();
     this.generation++;
-    this.serial = Promise.resolve();
+    const dropped = this.pending;
+    this.pending = [];
+    this.active = 0;
+    dropped.forEach((start) => start()); // rejects them as cancelled
   }
 }

@@ -65,6 +65,13 @@ const makeSilentWavUrl = (): string => {
 // rate change takes effect at once and the server cache is shared between speeds.
 const SYNTH_RATE = 1;
 
+// Sentences synthesised ahead of the one being played, and how many requests may run at once.
+// Edge is network bound; VieNeu needs two in flight to reach >2x real time (the server runs two workers).
+const EDGE_LOOKAHEAD = 5;
+const EDGE_LOOKAHEAD_CONCURRENCY = 3;
+const VIENEU_LOOKAHEAD = 5;
+const VIENEU_LOOKAHEAD_CONCURRENCY = 2;
+
 // pause events are asynchronous: playback intent may already be true again when an
 // intentional source swap's pause event arrives. Account for each actual pause.
 const internalPauses = new WeakMap<HTMLAudioElement, number>();
@@ -901,15 +908,16 @@ export function useTTS(
         audio.playbackRate = speechRate;
         audio.volume = effectiveVolume;
 
-        // Lookahead Prefetching: Start synthesizing next sentence (idx + 1) right away
-        // Keep two sentences ahead so network jitter never leaves a gap (also helps with the screen locked)
-        for (let ahead = 1; ahead <= 2; ahead++) {
+        // Lookahead Prefetching: keep five sentences ahead so network jitter never leaves a gap and fast
+        // listening (speed 2.0) stays buffered (also helps with the screen locked). Three requests at a time.
+        queue.setConcurrency(EDGE_LOOKAHEAD_CONCURRENCY);
+        for (let ahead = 1; ahead <= EDGE_LOOKAHEAD; ahead++) {
           const nextIdx = idx + ahead;
           const rawAhead = list[nextIdx]?.trim();
           if (nextIdx < list.length && rawAhead && /[\p{L}\p{N}]/u.test(rawAhead)) {
             const cleanAhead = normalizeSentenceForTTS(rawAhead);
             queue
-              .prefetch(nextIdx, cleanAhead, (txt) =>
+              .prefetchSerial(nextIdx, cleanAhead, (txt) =>
                 fetchEdgeTTSBlob(txt, voice, SYNTH_RATE, speechPitch)
               )
               .catch((err) => {
@@ -1106,9 +1114,9 @@ export function useTTS(
         : 'minh_quan';
       const queue = lookaheadQueueRef.current;
 
-      // The current sentence and the next ones are synthesised in order, one at a time, so the model never
-      // works on a later sentence while the one we are waiting for is still pending.
-      const VIENEU_LOOKAHEAD = 4;
+      // The current sentence and the next ones are started in order, two at a time (one per server worker),
+      // so the model never works on a later sentence while the one we are waiting for is still queued.
+      queue.setConcurrency(VIENEU_LOOKAHEAD_CONCURRENCY);
       const kickLookahead = () => {
         for (let ahead = 0; ahead <= VIENEU_LOOKAHEAD; ahead++) {
           const i = idx + ahead;

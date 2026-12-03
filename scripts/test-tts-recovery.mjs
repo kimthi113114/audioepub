@@ -60,3 +60,45 @@ test('revoking pending audio prevents stale URL allocation; clear releases seria
   assert.equal(queue.get(0)?.text, 'new');
   queue.clear();
 });
+
+test('LookaheadQueue runs at most `concurrency` serial requests, in call order', async () => {
+  const queue = new LookaheadQueue();
+  queue.setConcurrency(2);
+  let running = 0;
+  let peak = 0;
+  const started = [];
+  const releases = [];
+  const make = (i) => queue.prefetchSerial(i, `s${i}`, () => {
+    started.push(i);
+    running++;
+    peak = Math.max(peak, running);
+    return new Promise((resolve) => releases.push(() => { running--; resolve(new Blob([`b${i}`])); }));
+  });
+  const all = [0, 1, 2, 3, 4].map(make);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(started, [0, 1]); // only two in flight
+  releases.shift()(); // finish #0 -> #2 starts
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(started, [0, 1, 2]);
+  while (releases.length || started.length < 5) {
+    releases.shift()?.();
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  await Promise.all(all);
+  assert.equal(peak, 2);
+  assert.deepEqual(started, [0, 1, 2, 3, 4]);
+  queue.clear();
+});
+
+test('LookaheadQueue.clear() cancels queued serial work and frees the slots', async () => {
+  const queue = new LookaheadQueue();
+  queue.setConcurrency(1);
+  const stuck = queue.prefetchSerial(0, 'a', () => new Promise(() => {}));
+  const waiting = queue.prefetchSerial(1, 'b', async () => new Blob(['b']));
+  stuck.catch(() => {});
+  queue.clear();
+  await assert.rejects(waiting, /cancelled/);
+  const fresh = await queue.prefetchSerial(2, 'c', async () => new Blob(['c'])); // not blocked by the stuck request
+  assert.ok(fresh.startsWith('blob:'));
+  queue.clear();
+});
