@@ -19,6 +19,9 @@ import { StorageModal } from './components/StorageModal';
 import { getPalette } from './theme/palettes';
 import { apiUrl } from './utils/apiBase';
 
+// Keep toasts below the iPhone status bar / notch (the native app draws the page edge to edge)
+message.config({ top: 'calc(env(safe-area-inset-top, 0px) + 8px)' });
+
 export const App: React.FC = () => {
   const { theme } = useSettingsStore();
 
