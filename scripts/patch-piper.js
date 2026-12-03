@@ -42,6 +42,25 @@ if (fs.existsSync(targetFile)) {
   }
 
 
+  // 4. Type declarations: the stock .d.ts files have no speakerId (needed for `tsc -b` on a fresh install / CI)
+  const distDir = path.dirname(targetFile);
+  const patchDts = (file, edits) => {
+    const f = path.join(distDir, file);
+    if (!fs.existsSync(f)) return;
+    const before = fs.readFileSync(f, 'utf8');
+    let text = before;
+    for (const [pattern, replacement] of edits) text = text.replace(pattern, replacement);
+    if (text !== before) fs.writeFileSync(f, text, 'utf8');
+  };
+  patchDts('types.d.ts', [
+    [/(export type InferenceConfig = \{\s*text: string;\s*voiceId: VoiceId;)(?!\s*speakerId)/, '$1\n    speakerId?: number;'],
+  ]);
+  patchDts('inference.d.ts', [
+    [/(interface TtsSessionOptions \{\s*voiceId: VoiceId;)(?!\s*speakerId)/, '$1\n    speakerId?: number;'],
+    [/(voiceId: VoiceId;)(\s*)(waitReady)/, '$1$2speakerId: number;$2$3'],
+    [/predict\(text: string\): Promise<Blob>;/, 'predict(text: string, speakerId?: number): Promise<Blob>;'],
+  ]);
+
   if (changed) {
     fs.writeFileSync(targetFile, content, 'utf8');
     console.log('[patch-piper] Successfully patched @mintplex-labs/piper-tts-web for multi-speaker support.');
