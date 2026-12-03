@@ -695,6 +695,9 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                   style={{ borderRadius: 6, fontSize: 12 }}
                 />
 
+                {/* Server tabs are hidden while no server is reachable, so the address field must live here too */}
+                {serverAvailable === false && <TTSServerSetting />}
+
                 <Input.Search
                   placeholder="Tìm giọng trình duyệt..."
                   allowClear

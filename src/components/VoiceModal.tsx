@@ -822,6 +822,9 @@ export const VoiceModal: React.FC<VoiceModalProps> = ({
                   style={{ borderRadius: 8 }}
                 />
 
+                {/* Server tabs are hidden while no server is reachable, so the address field must live here too */}
+                {serverAvailable === false && <TTSServerSetting />}
+
                 <Input.Search
                   placeholder="Tìm kiếm giọng trình duyệt..."
                   allowClear
