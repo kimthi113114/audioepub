@@ -163,8 +163,10 @@ async function ensureWorker(worker) {
   try {
     console.log(`[TTS Middleware] Launching python TTS worker #${worker.index} on :${worker.port} (${WORKER_THREADS} threads)...`);
     const workerScript = path.resolve(process.cwd(), 'server', 'tts_worker.py');
-    const child = spawn('python', [workerScript], {
+    // TTS_PYTHON lets a portable bundle point at its own interpreter (default: `python` on PATH)
+    const child = spawn(process.env.TTS_PYTHON || 'python', [workerScript], {
       detached: true,
+      windowsHide: true,
       stdio: 'ignore',
       env: {
         ...process.env,

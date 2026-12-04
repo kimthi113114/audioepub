@@ -6,6 +6,10 @@ interface SettingsStore extends ReaderSettings {
   readingMode: 'continuous' | 'paginated';
   vieneuMode: VieNeuMode;
   setVieneuMode: (mode: VieNeuMode) => void;
+  korvaVoice: string; // KorvaTTS (on device) voice id, e.g. 'khanh_vy'
+  korvaSteps: number; // denoising steps 3..32: fewer = faster, lower quality
+  setKorvaVoice: (voice: string) => void;
+  setKorvaSteps: (steps: number) => void;
   engineMode: TTSEngineMode;
   ttsEngine: TTSEngineType;
   neuralSpeakerId: number;
@@ -50,9 +54,18 @@ const clampPadding = (key: keyof typeof PADDING_LIMITS, value: unknown): number 
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : def;
 };
 
+export const KORVA_STEPS_LIMITS = { min: 3, max: 32, def: 8 } as const;
+const clampKorvaSteps = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(KORVA_STEPS_LIMITS.max, Math.max(KORVA_STEPS_LIMITS.min, Math.round(value)))
+    : KORVA_STEPS_LIMITS.def;
+export const DEFAULT_KORVA_VOICE = 'khanh_vy';
+
 const defaultSettings: ReaderSettings & {
   readingMode: 'continuous' | 'paginated';
   vieneuMode: VieNeuMode;
+  korvaVoice: string;
+  korvaSteps: number;
   engineMode: TTSEngineMode;
   ttsEngine: TTSEngineType;
   neuralSpeakerId: number;
@@ -76,6 +89,8 @@ const defaultSettings: ReaderSettings & {
   highlightSentence: true,
   readingMode: 'continuous',
   vieneuMode: 'v3nano',
+  korvaVoice: DEFAULT_KORVA_VOICE,
+  korvaSteps: KORVA_STEPS_LIMITS.def,
   engineMode: 'edge',
   ttsEngine: 'edge',
   neuralSpeakerId: 0,
@@ -102,6 +117,8 @@ export const useSettingsStore = create<SettingsStore>()(
       setSelectedVoiceURI: (selectedVoiceURI) => {
         if (selectedVoiceURI.startsWith('vieneu:')) {
           set({ selectedVoiceURI, engineMode: 'vieneu', ttsEngine: 'vieneu' });
+        } else if (selectedVoiceURI.startsWith('korva:')) {
+          set({ selectedVoiceURI, korvaVoice: selectedVoiceURI.slice('korva:'.length), engineMode: 'korva', ttsEngine: 'korva' });
         } else if (
           selectedVoiceURI === 'vi-VN-HoaiMyNeural' ||
           selectedVoiceURI === 'vi-VN-NamMinhNeural' ||
@@ -122,6 +139,8 @@ export const useSettingsStore = create<SettingsStore>()(
       setHighlightSentence: (highlightSentence) => set({ highlightSentence }),
       setReadingMode: (readingMode) => set({ readingMode }),
       setVieneuMode: (vieneuMode) => set({ vieneuMode }),
+      setKorvaVoice: (korvaVoice) => set({ korvaVoice }),
+      setKorvaSteps: (steps) => set({ korvaSteps: clampKorvaSteps(steps) }),
       setEngineMode: (engineMode) => {
         set({
           engineMode,
@@ -149,6 +168,8 @@ export const useSettingsStore = create<SettingsStore>()(
         merged.paddingX = clampPadding('paddingX', merged.paddingX);
         merged.paddingTop = clampPadding('paddingTop', merged.paddingTop);
         merged.paddingBottom = clampPadding('paddingBottom', merged.paddingBottom);
+        merged.korvaSteps = clampKorvaSteps(merged.korvaSteps);
+        if (typeof merged.korvaVoice !== 'string' || !merged.korvaVoice) merged.korvaVoice = DEFAULT_KORVA_VOICE;
         // Kokoro voices were removed: anyone who had one selected goes back to the default Edge voice
         const legacy = merged as { engineMode: string; ttsEngine: string };
         if (

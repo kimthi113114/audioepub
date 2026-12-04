@@ -3,7 +3,27 @@
 Mỗi version một mục. Các sửa chưa phát hành ghi ở "Chưa phát hành" cho tới khi được bảo "up bản mới". Spec gốc: [SPEC_IOS_CAPACITOR_IPA.md](SPEC_IOS_CAPACITOR_IPA.md).
 
 ## Chưa phát hành
-(trống)
+- **Backend đóng gói Docker, đã đẩy lên Docker Hub** (xem [SPEC_BACKEND_DOCKER.md](SPEC_BACKEND_DOCKER.md), [PROMPT_UBUNTU_SETUP.md](PROMPT_UBUNTU_SETUP.md)).
+  - Image `kimthi2610/audioepub-tts` (tag `0.2.0` và `latest`, khoảng 3 GB, chỉ CPU, linux/amd64): `docker/Dockerfile`, `docker/server.mjs` (đã có), `docker/compose.yml`, `docker/bench.py`, `.dockerignore`. Torch bản CPU (`torch==2.14.1+cpu`), `vieneu==3.8.3`; model tải lúc chạy lần đầu và nằm trong volume.
+  - Đã chạy thử container trên máy này: lên `healthy` sau khoảng 20 giây (dùng chung cache model), Edge 200, VieNeu 200, Kokoro 400, CORS đạt.
+  - Tốc độ trong Docker Desktop (máy ảo WSL2) thấp hơn máy thật: VieNeu Turbo 0,45 lần thời gian thực, Nano 3,3 lần (trên máy thật Turbo 2,5 lần). Raw compute (torch) bằng nhau, nên thấy là do ONNX Runtime trong máy ảo (cấp phát bộ nhớ, đánh thức luồng); chỉnh `MALLOC_*` trong image cải thiện khoảng 35% ở một luồng. Số đo thật trên máy Ubuntu phải lấy bằng `docker/bench.py` (đã đưa vào prompt cài đặt).
+  - Phát hiện khi đo: VieNeu Turbo dùng ONNX Runtime, không dùng torch, nên `TORCH_THREADS` không điều khiển số luồng của nó (mặc định mỗi worker dùng 8 luồng ONNX). Chưa đổi gì; nếu cần có thể truyền `threads=` khi tạo model (máy thật: 4 luồng cho tốc độ ngang 8 luồng).
+- **Backend cho máy Windows không có Docker: gói giải nén chạy ngay, không cần cài** (xem [PROMPT_WINDOWS_SETUP.md](PROMPT_WINDOWS_SETUP.md)).
+  - `scripts/build-win-server.mjs` đóng gói `dist-server/AudioEpub-Server-win-x64.zip` (khoảng 250 MB): `node.exe`, Python 3.11 bản nhúng, VieNeu và các thư viện (**không có torch**), `ttsMiddleware.js`, `tts_worker.py`, `docker/server.mjs`, `start.bat`, `stop-server.bat`, `autostart-on/off.bat`, `README.txt`. Server chỉ nghe `127.0.0.1` (Tailscale công bố ra HTTPS), mô hình lưu trong `data\hf`.
+  - Đã đưa lên GitHub: bản phát hành thử nghiệm (prerelease) `server-win-1` (không thành bản "mới nhất" nên không ảnh hưởng nút cập nhật). Kiểm tra: `releases/latest/download/latest.json` vẫn là v0.2.0 và không có workflow nào bị kích hoạt.
+  - Thử trọn vẹn: giải nén ra thư mục khác, chạy `start.bat` (dùng liên kết thư mục tới cache model để khỏi tải lại), lên sẵn sàng sau 16 giây, Edge 200, **Turbo 2,39 lần, Nano 3,77 lần** thời gian thực với 2 worker; `stop-server.bat` tắt sạch server và worker; đã dọn thư mục thử, cache model còn nguyên.
+  - Thay đổi mã đi kèm: `tts_worker.py` không bắt buộc `torch`, truyền số luồng cho VieNeu (`threads=`; trước đây `TORCH_THREADS` không điều khiển được ONNX Runtime); `ttsMiddleware.js` đọc `TTS_PYTHON`, ẩn cửa sổ worker (`windowsHide`).
+  - Lý do bỏ hướng Docker cho máy kia: máy đó không có và không được cài Docker; ngoài ra Docker Desktop (WSL2) chậm hơn nhiều (Turbo khoảng 0,5 lần).
+- Docker (máy Linux): image đã đẩy lên Docker Hub vẫn dùng được; chưa dùng cho máy hiện tại.
+- **Spec giọng đọc chạy hoàn toàn trên iPhone, không cần server**: [SPEC_LOCAL_VOICES.md](SPEC_LOCAL_VOICES.md) (nghiên cứu và đề xuất, chưa triển khai; đề xuất nghe thử A/B trước, Giai đoạn 0 giọng hệ thống Enhanced, Giai đoạn 1 Piper `vais1000-medium`, Giai đoạn 2 họ Supertonic/KorvaTTS/VieNeu Nano nếu cần; đã khảo sát thêm các model đã train sẵn ngày 04/12/2026). **Đã nghe thử và chọn KorvaTTS** (mục 11): đo tốc độ theo số bước (32 bước 0,8x; 8 bước khoảng 3x; 5 bước khoảng 4,4x trên máy tính), lõi suy luận chỉ khoảng 650 dòng, kế hoạch spike trên iPhone rồi port.
+- **Giọng KorvaTTS chạy trên máy, không cần server** (xem [SPEC_KORVA_ONDEVICE.md](SPEC_KORVA_ONDEVICE.md)).
+  - Mã suy luận chuyển sang TypeScript (`src/services/local/korva*.ts`), khớp bản Python gốc (văn bản, mã ký tự, xử lý đuôi âm thanh, thời lượng dự đoán); tab "Offline (Korva)" (tải 382 MB có SHA-256, 10 giọng, nghe thử, thanh trượt số bước 3–32, mặc định 8); đường phát riêng trong `useTTS.ts` (đọc trước 5 câu, một câu một lúc, lỗi thì dừng kèm thông báo).
+  - Hai nơi chạy: Web Worker + ONNX Runtime Web (đo 0,6x thời gian thực ở 5 bước trên máy tính, vì một luồng) và **plugin native `plugins/korva-ort`** (Swift + ONNX Runtime, nhiều luồng, tải thẳng vào tệp). Plugin **chưa được biên dịch hay thử trên iPhone**; cần IPA mới một lần.
+  - Workflow IPA nhận thêm thẻ `ios-check-*` (chỉ build thử, không đăng Release) và có bước kiểm tra plugin đã vào dự án Xcode, in lỗi biên dịch khi hỏng.
+  - Dev: `vite.config.ts` có plugin phục vụ model cục bộ ở `/__korva/` khi đặt `KORVA_ASSETS_DIR`.
+  - Dung lượng bản web tăng khoảng 4 MB (wasm ONNX Runtime, nén).
+- **Sửa bộ kiểm thử `scripts/qa-mobile-recovery.cjs`:** nó giả định đọc trước 2 câu nên hỏng từ bản v0.1.6 (đọc trước 5 câu) mà mình chưa chạy lại; đã tăng số lần bấm "Câu sau" lên 8, hiện đạt toàn bộ.
+
 
 ## v0.2.0 (bản đầu có nút cập nhật, cài IPA lại đúng một lần)
 - **Cập nhật ứng dụng bằng nút, không build lại IPA** (xem [SPEC_OTA_LIVE_UPDATE.md](SPEC_OTA_LIVE_UPDATE.md)).

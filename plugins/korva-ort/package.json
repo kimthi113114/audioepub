@@ -1,0 +1,21 @@
+{
+  "name": "korva-ort",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native ONNX Runtime bridge for on-device KorvaTTS (AudioEpub, iOS)",
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "files": [
+    "ios/Sources/",
+    "Package.swift",
+    "index.js"
+  ],
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=9.0.0"
+  }
+}

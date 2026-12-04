@@ -1,0 +1,14 @@
+node_modules
+dist
+dist-static
+dist-ipa
+.git
+.github
+.claude
+ios
+android
+docs
+cloudflare
+public
+src
+*.log

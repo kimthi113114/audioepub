@@ -23,6 +23,8 @@ import {
   fetchVieNeuTTSBlob,
   type VieNeuVoiceItem,
 } from '../services/vieneuService';
+import { korvaEngine } from '../services/local/korvaEngine';
+import { korvaVoiceLabel } from '../utils/korvaVoice';
 import { TTSConnectionError } from '../services/ttsRequest';
 import { LookaheadQueue } from '../services/lookaheadQueue';
 import { logAudio } from '../utils/audioDebugLog';
@@ -65,6 +67,21 @@ const EDGE_LOOKAHEAD = 5;
 const EDGE_LOOKAHEAD_CONCURRENCY = 3;
 const VIENEU_LOOKAHEAD = 5;
 const VIENEU_LOOKAHEAD_CONCURRENCY = 2;
+// KorvaTTS runs on the device: one sentence at a time, five buffered ahead (slow phones need the head start).
+const KORVA_LOOKAHEAD = 5;
+const KORVA_LOOKAHEAD_CONCURRENCY = 1;
+// A sentence that takes longer than this means the worker died or the device is overwhelmed
+const KORVA_SYNTH_TIMEOUT_MS = 180_000;
+
+/** Error with a message meant for the listener (shown instead of the generic "voice is failing" toast). */
+class KorvaUserError extends Error {
+  userMessage: string;
+  constructor(userMessage: string) {
+    super(userMessage);
+    this.userMessage = userMessage;
+  }
+}
+
 
 // pause events are asynchronous: playback intent may already be true again when an
 // intentional source swap's pause event arrives. Account for each actual pause.
@@ -86,8 +103,8 @@ const setPlaybackAudioSession = () => {
 
 export interface UseTTSReturn {
   playbackState: PlaybackState;
-  engineMode: 'edge' | 'vieneu' | 'neural' | 'system';
-  setEngineMode: (mode: 'edge' | 'vieneu' | 'neural' | 'system') => void;
+  engineMode: 'edge' | 'vieneu' | 'neural' | 'system' | 'korva';
+  setEngineMode: (mode: 'edge' | 'vieneu' | 'neural' | 'system' | 'korva') => void;
   edgeVoices: EdgeVoice[];
   selectedEdgeVoice: EdgeVoice | null;
   vieneuVoices: VieNeuVoiceItem[];
@@ -190,6 +207,8 @@ export function useTTS(
     neuralSpeakerId,
     neuralModelDownloaded,
     setNeuralModelDownloaded,
+    korvaVoice,
+    korvaSteps,
   } = useSettingsStore();
 
   const [playbackState, setPlaybackState] = useState<PlaybackState>('idle');
@@ -271,6 +290,7 @@ export function useTTS(
     if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
     retryTimerRef.current = null;
     retryPendingRef.current = false;
+    korvaEngine.cancel(); // no-op unless KorvaTTS is loaded: stops a long multi-chunk sentence early
   }, []);
 
   useEffect(() => {
@@ -529,6 +549,7 @@ export function useTTS(
       try {
         navigator.mediaSession.playbackState = 'playing';
         const isVieNeu = selectedVoiceURI.startsWith('vieneu:') || engineMode === 'vieneu';
+        const isKorva = selectedVoiceURI.startsWith('korva:') || engineMode === 'korva';
         const isEdge =
           selectedVoiceURI === 'vi-VN-HoaiMyNeural' ||
           selectedVoiceURI === 'vi-VN-NamMinhNeural' ||
@@ -537,7 +558,9 @@ export function useTTS(
         const isNeural = selectedVoiceURI.startsWith('piper:') || engineMode === 'neural';
 
         let voiceName = 'AudioEpub Reader';
-        if (isVieNeu) {
+        if (isKorva) {
+          voiceName = `${korvaVoiceLabel(selectedVoiceURI.startsWith('korva:') ? selectedVoiceURI.slice(6) : korvaVoice)} (Korva offline)`;
+        } else if (isVieNeu) {
           const vVoice = getVieNeuVoiceById(selectedVoiceURI) || VIENEU_VOICES[0];
           voiceName = `${vVoice.name} (VieNeu 48kHz)`;
         } else if (isEdge) {
@@ -570,7 +593,7 @@ export function useTTS(
         console.warn('Failed to update MediaSession metadata:', err);
       }
     },
-    [selectedVoiceURI, engineMode, selectedVivosVoice, selectedVoice, chapterTitle, bookTitle, bookCoverUrl]
+    [selectedVoiceURI, engineMode, korvaVoice, selectedVivosVoice, selectedVoice, chapterTitle, bookTitle, bookCoverUrl]
   );
 
   // 3. Keep-alive for Chrome 15s freeze bug in System Web Speech Mode
@@ -750,7 +773,10 @@ export function useTTS(
       stopKeepAlive();
       setPlaybackState('paused');
       try { navigator.mediaSession.playbackState = 'paused'; } catch {}
-      message.warning(['NotAllowedError', 'AbortError'].includes((error as { name?: string })?.name || '')
+      const userMessage = (error as { userMessage?: string })?.userMessage;
+      message.warning(userMessage
+        ? userMessage
+        : ['NotAllowedError', 'AbortError'].includes((error as { name?: string })?.name || '')
         ? 'Chạm nút ▶ để tiếp tục nghe trên điện thoại.'
         : `Giọng ${label} đang lỗi. Chạm ▶ để thử lại hoặc chọn giọng khác.`);
     }, [invalidatePlayback, stopKeepAlive]
@@ -1045,6 +1071,138 @@ export function useTTS(
     [advanceToNext, handleEngineFailure, selectedVoiceURI, speechRate, speechPitch, volume, updateMediaSession]
   );
 
+  // A2. KorvaTTS (on device, no server): HTML5 <audio> + Lookahead Queue, one sentence synthesised at a time
+  const playKorvaSentence = useCallback(
+    async (idx: number) => {
+      const generation = playbackGenerationRef.current;
+      const ownsPlayback = () => isPlayingRef.current && generation === playbackGenerationRef.current;
+      const audio = neuralAudioRef.current;
+      if (!audio) return;
+
+      const list = sentencesRef.current;
+      if (idx >= list.length || idx < 0) {
+        setPlaybackState('idle');
+        isPlayingRef.current = false;
+        return;
+      }
+
+      const rawText = list[idx].trim();
+      if (!rawText || !/[\p{L}\p{N}]/u.test(rawText)) {
+        advanceToNext(idx);
+        return;
+      }
+      const textToSpeak = normalizeSentenceForTTS(rawText);
+
+      setPlaybackState('loading');
+      const voiceKey = selectedVoiceURI.startsWith('korva:') ? selectedVoiceURI.slice('korva:'.length) : korvaVoice;
+      const queue = lookaheadQueueRef.current;
+
+      // One synthesis at a time: the CPU (a phone) cannot run two, and the sentence being waited for goes first
+      queue.setConcurrency(KORVA_LOOKAHEAD_CONCURRENCY);
+      const synthesize = async (txt: string): Promise<Blob> => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            korvaEngine.dispose(); // the worker is stuck or dead: the next sentence reloads it
+            reject(new KorvaUserError('Giọng Korva không phản hồi (máy quá tải hoặc hết bộ nhớ). Chạm ▶ để thử lại, hoặc chọn giọng nhẹ hơn / giảm số bước.'));
+          }, KORVA_SYNTH_TIMEOUT_MS);
+        });
+        try {
+          const out = await Promise.race([korvaEngine.synthesizeWav({ text: txt, voice: voiceKey, steps: korvaSteps }), timeout]);
+          return out.blob;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      const kickLookahead = () => {
+        for (let ahead = 0; ahead <= KORVA_LOOKAHEAD; ahead++) {
+          const i = idx + ahead;
+          const rawAhead = list[i]?.trim();
+          if (i >= list.length || !rawAhead || !/[\p{L}\p{N}]/u.test(rawAhead)) continue;
+          const cleanAhead = normalizeSentenceForTTS(rawAhead);
+          queue.prefetchSerial(i, cleanAhead, synthesize).catch((err) => {
+            if (err?.message !== 'cancelled') console.warn('[Korva Lookahead] Prefetch error:', err);
+          });
+        }
+      };
+
+      try {
+        // Fail with a clear message instead of queueing work that can never succeed
+        const { status } = await korvaEngine.getStatus();
+        if (status === 'unsupported') throw new KorvaUserError('Thiết bị này chưa hỗ trợ giọng Korva offline. Hãy chọn giọng khác.');
+        if (status !== 'ready') throw new KorvaUserError('Chưa tải giọng Korva về máy. Mở Giọng đọc → Offline (Korva) → Tải về, rồi chạm ▶.');
+        if (!ownsPlayback()) return;
+
+        kickLookahead();
+        const blobUrl = (await queue.get(idx)?.promise) || '';
+        if (!ownsPlayback()) return;
+        if (!blobUrl) throw new Error('Korva returned no audio');
+
+        if (currentBlobUrlRef.current && currentBlobUrlRef.current !== blobUrl) {
+          URL.revokeObjectURL(currentBlobUrlRef.current);
+          currentBlobUrlRef.current = null;
+        }
+        currentBlobUrlRef.current = blobUrl;
+        queue.markPlaying(idx);
+
+        const currentTimer = sleepTimerRef.current;
+        let effectiveVolume = volume;
+        if (currentTimer.isActive && currentTimer.fadeAudio && currentTimer.remainingSeconds <= 30) {
+          effectiveVolume = volume * Math.max(0, currentTimer.remainingSeconds / 30);
+        }
+
+        audio.loop = false;
+        audio.src = blobUrl;
+        if (resumePositionRef.current !== null) {
+          audio.currentTime = resumePositionRef.current;
+          resumePositionRef.current = null;
+        }
+        audio.playbackRate = speechRate;
+        audio.volume = effectiveVolume;
+
+        // Slide the window: keep KORVA_LOOKAHEAD sentences synthesised ahead
+        kickLookahead();
+
+        audio.onended = () => {
+          if (!ownsPlayback()) return;
+          queue.revoke(idx);
+          if (currentBlobUrlRef.current === blobUrl) {
+            URL.revokeObjectURL(blobUrl);
+            currentBlobUrlRef.current = null;
+          }
+          if (!ownsPlayback()) return;
+          advanceToNext(idx, true);
+        };
+
+        audio.onerror = (e) => {
+          if (!ownsPlayback()) return;
+          console.warn('[Korva Audio] Playback error on sentence:', idx, e);
+          queue.revoke(idx);
+          handleEngineFailure(idx, new Error('Audio playback failed'), 'âm thanh');
+        };
+
+        await audio.play();
+        if (!ownsPlayback()) return;
+        retryCountRef.current = 0;
+        setPlaybackState('playing');
+        isPlayingRef.current = true;
+
+        if (onSentenceChangeRef.current) {
+          onSentenceChangeRef.current(idx, textToSpeak);
+        }
+
+        updateMediaSession(textToSpeak);
+        queue.pruneOlderThan(idx);
+      } catch (error) {
+        if (!ownsPlayback()) return;
+        console.error('[Korva TTS] Error synthesizing sentence:', error);
+        queue.clear(); // the retry of THIS sentence must not wait behind (or reuse) work from the failed run
+        handleEngineFailure(idx, error, 'Korva');
+      }
+    },
+    [advanceToNext, handleEngineFailure, selectedVoiceURI, korvaVoice, korvaSteps, speechRate, volume, updateMediaSession]
+  );
+
   // A. Neural Piper WASM Engine (HTML5 <audio> + Lookahead Queue)
   const playNeuralSentence = useCallback(
     async (idx: number) => {
@@ -1280,6 +1438,7 @@ export function useTTS(
       }
       userGesturePrimeRef.current = false;
     }
+    const isKorva = selectedVoiceURI.startsWith('korva:') || engineMode === 'korva';
     const isVieNeu =
       selectedVoiceURI.startsWith('vieneu:') ||
       engineMode === 'vieneu';
@@ -1300,7 +1459,13 @@ export function useTTS(
 
     const idx = currentSentenceIndexRef.current;
 
-    if (isVieNeu) {
+    if (isKorva) {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      stopKeepAlive();
+      playKorvaSentence(idx);
+    } else if (isVieNeu) {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
@@ -1329,6 +1494,7 @@ export function useTTS(
     selectedVoiceURI,
     engineMode,
     isModelReady,
+    playKorvaSentence,
     playVieNeuSentence,
     playEdgeSentence,
     playNeuralSentence,
@@ -1647,9 +1813,12 @@ export function useTTS(
 
   // Seamless switch when selectedVoiceURI changes while playing
   const vieneuMode = useSettingsStore((st) => st.vieneuMode);
-  const prevVoiceRef = useRef<string>(`${selectedVoiceURI}|${vieneuMode}`);
+  // Korva: a new step count changes the sound, so it restarts the sentence too (only while Korva is the engine)
+  const korvaActive = selectedVoiceURI.startsWith('korva:') || engineMode === 'korva';
+  const voiceKey = `${selectedVoiceURI}|${vieneuMode}|${korvaActive ? korvaSteps : ''}`;
+  const prevVoiceRef = useRef<string>(voiceKey);
   useEffect(() => {
-    const key = `${selectedVoiceURI}|${vieneuMode}`;
+    const key = voiceKey;
     if (prevVoiceRef.current !== key) {
       prevVoiceRef.current = key;
       clearCrossChapterPrefetch();
@@ -1658,7 +1827,7 @@ export function useTTS(
         playCurrentSentence();
       }
     }
-  }, [selectedVoiceURI, vieneuMode, playCurrentSentence, clearCrossChapterPrefetch]);
+  }, [voiceKey, playCurrentSentence, clearCrossChapterPrefetch]);
 
   // Rate and volume update for active HTML5 audio
   useEffect(() => {
@@ -1753,6 +1922,33 @@ export function useTTS(
           }
         }, 70);
       };
+
+      // 0. Preview KorvaTTS (on device)
+      if (voiceURI.startsWith('korva:')) {
+        try {
+          const { blob } = await korvaEngine.synthesizeWav({
+            text: sampleText,
+            voice: voiceURI.slice('korva:'.length),
+            steps: useSettingsStore.getState().korvaSteps,
+          });
+          if (previewUrlRef.current) {
+            URL.revokeObjectURL(previewUrlRef.current);
+            previewUrlRef.current = null;
+          }
+          const url = URL.createObjectURL(blob);
+          previewUrlRef.current = url;
+          if (pAudio) {
+            pAudio.src = url;
+            pAudio.playbackRate = speechRate;
+            pAudio.volume = volume;
+            await pAudio.play();
+          }
+        } catch (err) {
+          console.warn('[Korva Preview] Failed:', err);
+          message.error('Không thể nghe thử giọng Korva. Hãy tải giọng về máy trước.');
+        }
+        return;
+      }
 
       // 1. Preview VieNeu 48kHz Voice
       if (voiceURI.startsWith('vieneu:')) {

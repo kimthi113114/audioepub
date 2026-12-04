@@ -3,7 +3,8 @@ name: Build iOS IPA (unsigned)
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    # v* = release (publishes the IPA); ios-check-* = native build check only, publishes nothing
+    tags: ['v*', 'ios-check-*']
 
 permissions:
   contents: write
@@ -24,13 +25,19 @@ jobs:
 
       - name: Build web (static)
         run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then export APP_VERSION="${GITHUB_REF_NAME#v}"; fi
+          case "$GITHUB_REF_NAME" in v*) export APP_VERSION="${GITHUB_REF_NAME#v}" ;; esac
           npm run build:static
 
       - name: Generate iOS project
         run: |
           npx cap add ios
           npx cap sync ios
+
+      - name: Check the native plugins are wired into the Xcode project
+        run: |
+          echo "--- plugin references:"
+          grep -rn "korva-ort\|KorvaOrt" ios/App --include=Package.swift --include=*.pbxproj 2>/dev/null | head -10 || true
+          grep -rq "korva-ort\|KorvaOrt" ios/App --include=Package.swift --include=*.pbxproj || { echo "KorvaOrt plugin is not part of the iOS project"; exit 1; }
 
       - name: Set app icon
         run: node scripts/make-ios-icon.mjs
@@ -41,12 +48,14 @@ jobs:
       - name: Archive (no code signing)
         working-directory: ios/App
         run: |
+          set -o pipefail
           if [ -d App.xcworkspace ]; then TARGET="-workspace App.xcworkspace"; else TARGET="-project App.xcodeproj"; fi
-          xcodebuild archive $TARGET -scheme App -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' \
-            -archivePath build/App.xcarchive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            | tail -n 40
+          xcodebuild archive $TARGET -scheme App -configuration Release             -sdk iphoneos -destination 'generic/platform=iOS'             -archivePath build/App.xcarchive             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""             2>&1 | tee xcodebuild.log | tail -n 25
+
+      - name: Show the compiler errors
+        if: failure()
+        working-directory: ios/App
+        run: grep -E "error:|fatal error|Could not resolve|failed to resolve" xcodebuild.log | sort -u | head -60
 
       - name: Package IPA
         run: |
@@ -60,7 +69,7 @@ jobs:
           path: out/AudioEpub.ipa
 
       - name: Attach IPA to the release
-        if: github.ref_type == 'tag'
+        if: startsWith(github.ref_name, 'v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

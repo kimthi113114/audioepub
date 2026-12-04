@@ -33,6 +33,7 @@ import { EDGE_VOICES, type EdgeVoice } from '../services/edgeTTSService';
 import { getVieNeuVoices, type VieNeuVoiceItem } from '../services/vieneuService';
 import { TTSServerSetting } from './TTSServerSetting';
 import { VieNeuModeSwitch } from './VieNeuModeSwitch';
+import { KorvaVoicePanel } from './KorvaVoicePanel';
 
 const { Text } = Typography;
 
@@ -45,7 +46,7 @@ interface VoiceDrawerProps {
 }
 
 // Simple-first ordering: recommended, on-device, then advanced engines
-const TAB_ORDER = ["edge", "system", "vieneu"];
+const TAB_ORDER = ["edge", "system", "korva", "vieneu"];
 
 export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
   open,
@@ -456,6 +457,17 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
                 />
               </div>
             ),
+          },
+
+          // TAB: KORVA (runs on the device, no server: never hidden with the server tabs)
+          {
+            key: 'korva',
+            label: (
+              <span style={{ fontSize: 13, fontWeight: 500 }}>
+                📴 Offline (Korva)
+              </span>
+            ),
+            children: <KorvaVoicePanel onSelected={onClose} />,
           },
 
           // TAB 3: SYSTEM VOICES

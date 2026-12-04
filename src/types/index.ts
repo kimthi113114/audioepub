@@ -32,10 +32,11 @@ export interface Chapter {
 
 export type AppTheme = 'light' | 'dark' | 'sepia';
 
-export type TTSEngineMode = 'edge' | 'vieneu' | 'system' | 'neural';
+export type TTSEngineMode = 'edge' | 'vieneu' | 'system' | 'neural' | 'korva';
 export type TTSEngineType =
   | 'edge'
   | 'vieneu'
+  | 'korva'
   | 'system'
   | 'webspeech'
   | 'neural'

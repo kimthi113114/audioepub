@@ -6,7 +6,10 @@ import time
 import logging
 from typing import Optional, Dict
 import soundfile as sf
-import torch
+try:
+    import torch  # optional: VieNeu runs on ONNX Runtime, so the portable Windows bundle ships without torch
+except ImportError:
+    torch = None
 from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 import uvicorn
@@ -81,7 +84,10 @@ def load_vieneu(mode: str):
 
             logger.info("Loading VieNeu-TTS (%s)...", mode)
             t0 = time.time()
-            engine = vieneu.Vieneu(mode)
+            # VieNeu runs on ONNX Runtime, which ignores torch.set_num_threads: pass the per-worker thread budget
+            # explicitly (default: ORT's own choice, half the logical cores up to 8)
+            ort_threads = int(os.environ.get("TORCH_THREADS", "0") or 0)
+            engine = vieneu.Vieneu(mode, threads=ort_threads) if ort_threads > 0 else vieneu.Vieneu(mode)
             VIENEU_VOICE_MAPS[mode] = {
                 slugify_voice(name): name for _label, name in engine.list_preset_voices()
             }
@@ -186,6 +192,6 @@ def tts_endpoint(req: TTSRequest):
 if __name__ == "__main__":
     # Several workers run side by side (see server/ttsMiddleware.js): each gets its own port and a share of the CPU
     threads = int(os.environ.get("TORCH_THREADS", "0") or 0)
-    if threads > 0:
+    if threads > 0 and torch is not None:
         torch.set_num_threads(threads)
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "5055")), log_level="info")

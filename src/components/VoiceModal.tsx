@@ -32,6 +32,7 @@ import { EDGE_VOICES } from '../services/edgeTTSService';
 import { getVieNeuVoices } from '../services/vieneuService';
 import { TTSServerSetting } from './TTSServerSetting';
 import { VieNeuModeSwitch } from './VieNeuModeSwitch';
+import { KorvaVoicePanel } from './KorvaVoicePanel';
 
 const { Text } = Typography;
 
@@ -635,6 +636,16 @@ const VoiceModalImpl: React.FC<VoiceModalProps> = ({
                 )}
               </div>
             ),
+          },
+          // TAB 4: KORVA (runs on the device, no server: never hidden with the server tabs)
+          {
+            key: 'korva',
+            label: (
+              <span style={{ fontSize: 14, fontWeight: 500 }}>
+                📴 Offline (KorvaTTS)
+              </span>
+            ),
+            children: <KorvaVoicePanel onSelected={onClose} />,
           },
         ].filter((t) => serverAvailable !== false || !SERVER_TABS.includes(t.key))}
       />

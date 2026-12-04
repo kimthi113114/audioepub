@@ -361,7 +361,7 @@ async function main() {
     await click('Phát');
     await until(active, 'resume');
     failNetwork = true;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 8; i++) { // lookahead keeps 5 sentences ready: skip past them to hit the failing network
         await click('Câu sau');
         await sleep(250);
     }
@@ -373,7 +373,7 @@ async function main() {
     assert(requests.some(x => !x.failed && x.text === failed.text), 'same sentence retry');
     console.log('PASS 390px route interruption retries same sentence without online event');
     failNetwork = true;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
         await click('Câu sau');
         await sleep(100);
     }
@@ -413,7 +413,7 @@ async function main() {
     await click('Phát');
     await until(active, 'before stop test');
     failNetwork = true;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
         await click('Câu sau');
         await sleep(100);
     }

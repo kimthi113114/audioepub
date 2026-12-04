@@ -29,6 +29,37 @@ export default defineConfig({
   plugins: [
     react(),
     {
+      // Dev/test only: serve a local copy of the KorvaTTS model (onnx/ + voice_styles/) with Range support and CORS,
+      // so the on-device engine can be tested without downloading 380 MB from Hugging Face each time.
+      // Enable with KORVA_ASSETS_DIR=<folder>; the app reads it when localStorage "audioepub-korva-base" points here.
+      name: 'korva-dev-assets',
+      configureServer(server) {
+        const dir = process.env.KORVA_ASSETS_DIR
+        if (!dir) return
+        const root = path.resolve(dir)
+        server.middlewares.use('/__korva', (req, res) => {
+          res.setHeader('Access-Control-Allow-Origin', '*')
+          res.setHeader('Access-Control-Allow-Headers', 'Range')
+          if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end() }
+          const file = path.resolve(root, '.' + decodeURIComponent((req.url || '/').split('?')[0]))
+          if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.statusCode = 404; return res.end('Not found') }
+          const size = fs.statSync(file).size
+          const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '')
+          res.setHeader('Accept-Ranges', 'bytes')
+          if (range) {
+            const start = range[1] ? parseInt(range[1], 10) : 0
+            const end = Math.min(size - 1, range[2] ? parseInt(range[2], 10) : size - 1)
+            res.statusCode = 206
+            res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`)
+            res.setHeader('Content-Length', end - start + 1)
+            return fs.createReadStream(file, { start, end }).pipe(res)
+          }
+          res.setHeader('Content-Length', size)
+          fs.createReadStream(file).pipe(res)
+        })
+      },
+    },
+    {
       name: 'edge-tts-server',
       configureServer(server) {
         // Mount Edge-TTS API middleware
