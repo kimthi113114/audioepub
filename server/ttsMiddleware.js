@@ -220,7 +220,6 @@ async function checkPoolHealth() {
   const up = all.filter(Boolean);
   if (!up.length) return null;
   return {
-    kokoro_ready: up.some((h) => h.kokoro_ready),
     vieneu_ready: up.some((h) => h.vieneu_ready),
     workers: WORKER_COUNT,
     workers_up: up.length,
@@ -229,13 +228,6 @@ async function checkPoolHealth() {
 
 // Ensure the workers are checked/started at boot
 workers.forEach((w) => ensureWorker(w).catch(() => {}));
-
-const KOKORO_VOICE_KEYS = [
-  'diem_trinh', 'mai_linh', 'hung_thinh', 'ngoc_huyen',
-  'duc_an', 'duc_duy', 'mai_loan', 'manh_dung',
-  'my_yen', 'phat_tai', 'storyvert', 'thanh_dat',
-  'thuc_trinh', 'tuan_ngoc'
-];
 
 const VIENEU_VOICE_KEYS = [
   'minh_quan', 'ai_han', 'my_duyen', 'duc_tri',
@@ -270,7 +262,6 @@ export function createTTSMiddleware() {
           JSON.stringify({
             ok: true,
             worker: !!health,
-            kokoro_ready: health?.kokoro_ready ?? false,
             vieneu_ready: health?.vieneu_ready ?? false,
           })
         );
@@ -348,21 +339,20 @@ export function createTTSMiddleware() {
 
       // 1. Determine target engine
       const voiceLower = voice.toLowerCase().trim();
-      // An explicit engine wins: voice ids can collide between engines (e.g. "ngoc_huyen")
-      const isKokoro =
-        engine === 'kokoro' ||
-        (engine !== 'vieneu' &&
-          (voiceLower.startsWith('kokoro:') ||
-            KOKORO_VOICE_KEYS.some((k) => voiceLower === k || voiceLower === `kokoro:${k}`)));
+      // Kokoro voices were removed: say so clearly instead of answering in another engine's voice
+      if (engine === 'kokoro' || voiceLower.startsWith('kokoro:')) {
+        res.statusCode = 400;
+        return res.end('The Kokoro engine was removed. Use Edge or VieNeu voices.');
+      }
 
+      // An explicit engine wins: voice ids can collide between engines
       const isVieNeu =
-        !isKokoro &&
-        (engine === 'vieneu' ||
-          voiceLower.startsWith('vieneu:') ||
-          VIENEU_VOICE_KEYS.some((k) => voiceLower === k || voiceLower === `vieneu:${k}`));
+        engine === 'vieneu' ||
+        voiceLower.startsWith('vieneu:') ||
+        VIENEU_VOICE_KEYS.some((k) => voiceLower === k || voiceLower === `vieneu:${k}`);
 
-      // Handle Kokoro or VieNeu via local Python worker
-      if (isKokoro || isVieNeu) {
+      // Handle VieNeu via local Python worker
+      if (isVieNeu) {
         const worker = await acquireWorker();
         if (worker) {
           worker.inflight++;
@@ -370,8 +360,8 @@ export function createTTSMiddleware() {
           res.once('close', () => {
             worker.inflight--;
           });
-          const reqEngine = isKokoro ? 'kokoro' : 'vieneu';
-          let reqVoice = voiceLower.replace(/^(kokoro|vieneu):/, '');
+          const reqEngine = 'vieneu';
+          let reqVoice = voiceLower.replace(/^vieneu:/, '');
 
           const resp = await fetch(`${worker.url}/tts`, {
             method: 'POST',
@@ -406,7 +396,7 @@ export function createTTSMiddleware() {
           res.statusCode = resp.status >= 400 && resp.status < 500 ? resp.status : 502;
           return res.end(`TTS worker error: ${errStr.slice(0, 300)}`);
         }
-        console.warn('[TTS Middleware] Worker not available for Kokoro/VieNeu');
+        console.warn('[TTS Middleware] Worker not available for VieNeu');
         res.statusCode = 503;
         return res.end('TTS worker is not ready');
       }

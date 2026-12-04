@@ -11,7 +11,6 @@ import {
   Input,
   Alert,
   Card,
-  Progress,
   message,
 } from 'antd';
 import {
@@ -26,15 +25,11 @@ import {
   SoundOutlined,
   StarFilled,
   LoadingOutlined,
-  ThunderboltFilled,
-  CloudDownloadOutlined,
-  CheckCircleFilled,
   FireFilled,
 } from '@ant-design/icons';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { formatVoiceInfo } from '../utils/voiceHelper';
 import { EDGE_VOICES, type EdgeVoice } from '../services/edgeTTSService';
-import { KOKORO_VOICES, type KokoroVoiceItem } from '../services/kokoroClientService';
 import { getVieNeuVoices, type VieNeuVoiceItem } from '../services/vieneuService';
 import { TTSServerSetting } from './TTSServerSetting';
 import { VieNeuModeSwitch } from './VieNeuModeSwitch';
@@ -47,14 +42,10 @@ interface VoiceDrawerProps {
   voices: SpeechSynthesisVoice[];
   vietnameseVoices: SpeechSynthesisVoice[];
   onPreviewVoice: (voiceURI: string, sampleText?: string) => void;
-  isKokoroReady?: boolean;
-  kokoroProgress?: number;
-  isDownloadingKokoro?: boolean;
-  onDownloadKokoroModel?: (onProgress?: (percent: number) => void) => Promise<void>;
 }
 
 // Simple-first ordering: recommended, on-device, then advanced engines
-const TAB_ORDER = ["edge", "system", "kokoro", "vieneu"];
+const TAB_ORDER = ["edge", "system", "vieneu"];
 
 export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
   open,
@@ -62,10 +53,6 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
   voices: _voices,
   vietnameseVoices,
   onPreviewVoice,
-  isKokoroReady = false,
-  kokoroProgress = 0,
-  isDownloadingKokoro = false,
-  onDownloadKokoroModel,
 }) => {
   const serverAvailable = useServerAvailable();
   const {
@@ -80,7 +67,6 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
 
   // Search filter states
   const [edgeSearch, setEdgeSearch] = useState<string>('');
-  const [kokoroSearch, setKokoroSearch] = useState<string>('');
   const [vieneuSearch, setVieNeuSearch] = useState<string>('');
   const [systemSearch, setSystemSearch] = useState<string>('');
 
@@ -96,19 +82,6 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
         v.description.toLowerCase().includes(q)
     );
   }, [edgeSearch]);
-
-  // Filter Kokoro Voices
-  const filteredKokoroVoices = useMemo(() => {
-    if (!kokoroSearch.trim()) return KOKORO_VOICES;
-    const q = kokoroSearch.toLowerCase().trim();
-    return KOKORO_VOICES.filter(
-      (v) =>
-        v.name.toLowerCase().includes(q) ||
-        v.region.toLowerCase().includes(q) ||
-        v.badge.toLowerCase().includes(q) ||
-        v.description.toLowerCase().includes(q)
-    );
-  }, [kokoroSearch]);
 
   // Filter VieNeu Voices
   const vieneuMode = useSettingsStore((st) => st.vieneuMode);
@@ -147,18 +120,6 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
     }, 4500);
   };
 
-  const handlePreviewKokoroVoice = (voice: KokoroVoiceItem) => {
-    setPreviewingURI(voice.id);
-    const sample = voice.id.includes('af_heart')
-      ? `Hello! I am Heart from Kokoro-82M, running 100% inside your browser.`
-      : `Xin chào! Tôi là ${voice.shortName}, giọng đọc Kokoro AI chạy trực tiếp 100% trên trình duyệt của bạn.`;
-    onPreviewVoice(voice.id, sample);
-
-    setTimeout(() => {
-      setPreviewingURI((current) => (current === voice.id ? null : current));
-    }, 4500);
-  };
-
   const handlePreviewVieNeuVoice = (voice: VieNeuVoiceItem) => {
     setPreviewingURI(voice.id);
     const sample = `Xin chào! Tôi là ${voice.shortName}, giọng đọc VieNeu 48 kilô héc độ nét cao, truyền cảm hứng cho từng trang sách.`;
@@ -185,14 +146,6 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
     setSelectedVoiceURI(voice.id);
     setTtsEngine('edge');
     setEngineMode('edge');
-    message.success(`Đã chọn: ${voice.name}`);
-    onClose();
-  };
-
-  const handleSelectKokoroVoice = (voice: KokoroVoiceItem) => {
-    setSelectedVoiceURI(voice.id);
-    setTtsEngine('kokoro');
-    setEngineMode('kokoro');
     message.success(`Đã chọn: ${voice.name}`);
     onClose();
   };
@@ -376,179 +329,7 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
             ),
           },
 
-          // TAB 2: KOKORO TTS
-          {
-            key: 'kokoro',
-            label: (
-              <span style={{ fontSize: 13, fontWeight: 600 }}>
-                🌸 Nâng cao: Kokoro
-              </span>
-            ),
-            children: (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <Card
-                  size="small"
-                  style={{
-                    background: 'var(--surface-alt)',
-                    borderColor: 'var(--border)',
-                    borderRadius: 8,
-                  }}
-                >
-                  <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <ThunderboltFilled style={{ color: 'var(--primary)', fontSize: 16 }} />
-                        <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 13 }}>
-                          Kokoro-82M WebGPU (100% In-Browser)
-                        </span>
-                      </div>
-                      {isKokoroReady && (
-                        <Tag icon={<CheckCircleFilled />} color="success" style={{ fontSize: 10, margin: 0 }}>
-                          Sẵn sàng
-                        </Tag>
-                      )}
-                    </div>
-                    <Text style={{ fontSize: 11, color: 'var(--muted)' }}>
-                      Chạy trực tiếp 100% trên trình duyệt điện thoại/máy tính qua WebGPU/WASM, không cần mạng internet.
-                    </Text>
-
-                    {!isKokoroReady && (
-                      <div style={{ marginTop: 4 }}>
-                        {isDownloadingKokoro && (
-                          <Progress
-                            percent={kokoroProgress}
-                            size="small"
-                            status="active"
-                            strokeColor="var(--primary)"
-                            style={{ marginBottom: 6 }}
-                          />
-                        )}
-                        <Button
-                          type="primary"
-                          block
-                          icon={isDownloadingKokoro ? <LoadingOutlined /> : <CloudDownloadOutlined />}
-                          loading={isDownloadingKokoro}
-                          onClick={() => {
-                            if (onDownloadKokoroModel) {
-                              onDownloadKokoroModel().then(() => {
-                                message.success('Đã nạp xong mô hình Kokoro vào máy!');
-                              }).catch(() => {
-                                message.error('Không thể tải mô hình Kokoro. Vui lòng thử lại!');
-                              });
-                            }
-                          }}
-                          style={{
-                            background: 'var(--primary)',
-                            border: 'none',
-                            fontWeight: 600,
-                            borderRadius: 6,
-                            minHeight: 38,
-                          }}
-                        >
-                          {isDownloadingKokoro ? `Đang tải ${kokoroProgress}%` : 'Tải mô hình Kokoro (~85MB)'}
-                        </Button>
-                      </div>
-                    )}
-                  </Space>
-                </Card>
-
-                <Input.Search
-                  placeholder="Tìm giọng Kokoro (Diễm Trinh, Mai Linh...)"
-                  allowClear
-                  value={kokoroSearch}
-                  onChange={(e) => setKokoroSearch(e.target.value)}
-                  style={{ borderRadius: 6 }}
-                />
-
-                <List
-                  dataSource={filteredKokoroVoices}
-                  renderItem={(voice) => {
-                    const isSelected = selectedVoiceURI === voice.id;
-                    const isPreviewing = previewingURI === voice.id;
-
-                    return (
-                      <List.Item
-                        key={voice.id}
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: 8,
-                          marginBottom: 8,
-                          background: isSelected ? 'var(--primary-soft)' : 'var(--surface-alt)',
-                          border: isSelected ? '1.5px solid var(--primary)' : '1px solid var(--border)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 10 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
-                            <div
-                              style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: '50%',
-                                background: voice.gender === 'female' ? 'rgba(224, 85, 159, 0.14)' : 'var(--primary-soft)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                                border: `1px solid ${voice.gender === 'female' ? 'rgba(224, 85, 159, 0.45)' : 'var(--primary)'}`,
-                              }}
-                            >
-                              {voice.gender === 'female' ? (
-                                <WomanOutlined style={{ color: '#e0559f', fontSize: 18 }} />
-                              ) : (
-                                <ManOutlined style={{ color: 'var(--primary)', fontSize: 18 }} />
-                              )}
-                            </div>
-
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>
-                                  {voice.name}
-                                </span>
-                                <Tag color={voice.color} style={{ borderRadius: 6, fontSize: 10, padding: '0 4px' }}>
-                                  {voice.region}
-                                </Tag>
-                              </div>
-                              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2, lineHeight: 1.3 }}>
-                                {voice.description}
-                              </div>
-                            </div>
-                          </div>
-
-                          <Space size={6} style={{ flexShrink: 0 }}>
-                            <Button
-                              size="middle"
-                              icon={isPreviewing ? <LoadingOutlined /> : <PlayCircleOutlined />}
-                              onClick={() => handlePreviewKokoroVoice(voice)}
-                              loading={isPreviewing}
-                              style={{ minHeight: 38 }}
-                            >
-                              Thử
-                            </Button>
-                            <Button
-                              type={isSelected ? 'primary' : 'default'}
-                              size="middle"
-                              icon={isSelected ? <CheckOutlined /> : undefined}
-                              onClick={() => handleSelectKokoroVoice(voice)}
-                              style={{
-                                fontWeight: 600,
-                                minHeight: 38,
-                                background: undefined,
-                                borderColor: undefined,
-                              }}
-                            >
-                              {isSelected ? 'Chọn' : 'Dùng'}
-                            </Button>
-                          </Space>
-                        </div>
-                      </List.Item>
-                    );
-                  }}
-                />
-              </div>
-            ),
-          },
-
-          // TAB 3: VIENEU-TTS
+          // TAB 2: VIENEU-TTS
           {
             key: 'vieneu',
             label: (
@@ -677,7 +458,7 @@ export const VoiceDrawer: React.FC<VoiceDrawerProps> = ({
             ),
           },
 
-          // TAB 4: SYSTEM VOICES
+          // TAB 3: SYSTEM VOICES
           {
             key: 'system',
             label: (

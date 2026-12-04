@@ -1,6 +1,7 @@
 {
   "name": "audioepub",
   "private": true,
+  "nativeRevision": 1,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
@@ -15,12 +16,12 @@
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
     "@capacitor/core": "^9.0.0",
+    "@capgo/capacitor-updater": "^9.0.1",
     "@mintplex-labs/piper-tts-web": "^1.0.5",
     "antd": "^6.6.6",
     "dayjs": "^1.11.23",
     "dexie": "^4.4.6",
     "epubjs": "^0.3.93",
-    "kokoro-js": "^1.2.1",
     "msedge-tts": "^2.1.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

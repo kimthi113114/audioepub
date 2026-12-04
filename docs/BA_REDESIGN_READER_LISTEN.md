@@ -12,7 +12,7 @@
 | P3 | **Văn bản nằm trong iframe epub.js**; highlight + `scrollIntoView({behavior:'smooth', block:'center'})` chạy trong iframe | `ReaderView.tsx` effect highlight/auto-scroll | Giả thuyết: Safari cuộn trong iframe giật/lệch, câu đang đọc bị PlayerBar che |
 | P4 | **Chạm câu = đọc từ câu đó**, trùng thao tác cuộn/chọn chữ | `span.addEventListener('click')` | Vô tình kích hoạt đọc khi cuộn; không có cách "chỉ đọc" yên lặng |
 | P5 | **Nhiều engine TTS, mỗi câu một blob audio**, đổi `audio.src` liên tục | `useTTS.ts` | Giả thuyết: khe hở giữa câu; khi khoá màn hình, `play()` câu kế không có user gesture → Safari chặn; Lock Screen nhấp nháy |
-| P6 | **Chọn giọng quá phức tạp** (Edge/Kokoro/VieNeu/Piper/WebSpeech; ~1700 dòng modal + drawer) | `VoiceModal.tsx`, `VoiceDrawer.tsx` | Kokoro WebGPU / Piper wasm nặng, Safari có thể hết RAM hoặc không hỗ trợ; user không biết chọn gì |
+| P6 | **Chọn giọng quá phức tạp** (Edge/VieNeu/Piper/WebSpeech; Kokoro đã gỡ sau này; ~1700 dòng modal + drawer) | `VoiceModal.tsx`, `VoiceDrawer.tsx` | Piper wasm nặng, Safari có thể hết RAM hoặc không hỗ trợ; user không biết chọn gì |
 | P7 | **Đổi chế độ cuộn/lật trang = khởi tạo lại sách** (`flow` nằm trong effect `[book, readingMode]`) | `ReaderView.tsx` | Nhấp nháy, mất vị trí |
 
 ## 2. Nguyên tắc thiết kế mới
@@ -59,7 +59,7 @@
 - **AC5** Mỗi blob/ObjectURL được thu hồi; RAM không tăng tuyến tính sau 1 giờ nghe (QA đo bằng Web Inspector).
 
 ### US-06 · Chọn giọng đơn giản
-- **AC1** Mặc định chỉ 3 nhóm: **Khuyên dùng** (Edge Hoài My / Nam Minh), **Trên máy** (giọng iOS), **Nâng cao** (Kokoro, VieNeu, Piper — thu gọn, cảnh báo dung lượng/RAM).
+- **AC1** Mặc định chỉ 3 nhóm: **Khuyên dùng** (Edge Hoài My / Nam Minh), **Trên máy** (giọng iOS), **Nâng cao** (VieNeu, Piper — thu gọn, cảnh báo dung lượng/RAM).
 - **AC2** Engine nặng (WebGPU/wasm) chỉ hiện khi thiết bị đủ điều kiện; Safari không hỗ trợ thì ẩn kèm lý do.
 - **AC3** Có nút **Nghe thử** 3–5 giây cho mỗi giọng. Lựa chọn được nhớ.
 - **AC4** Engine đang chọn lỗi (mạng/server) → tự lùi về giọng "Trên máy" và báo rõ.

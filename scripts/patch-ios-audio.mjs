@@ -1,5 +1,7 @@
 // Patches the generated Capacitor iOS project (CI only) so audio keeps playing in the background:
 //  - Info.plist: UIBackgroundModes = [audio]
+//  - Info.plist: CFBundleShortVersionString = 1.0.<package.json nativeRevision>, so the in-app updater can tell
+//    which web bundles this native shell can run (src/utils/appUpdate.ts)
 //  - AppDelegate.swift: AVAudioSession category .playback, activated at launch and re-activated after interruptions
 // Fails loudly if the Capacitor template changes and a patch no longer applies.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -20,6 +22,8 @@ if (process.platform === 'darwin') {
   pb('Delete :UIBackgroundModes', true);
   pb('Add :UIBackgroundModes array');
   pb('Add :UIBackgroundModes:0 string audio');
+  const nativeRevision = JSON.parse(readFileSync('package.json', 'utf8')).nativeRevision ?? 1;
+  pb(`Set :CFBundleShortVersionString 1.0.${nativeRevision}`);
 } else {
   console.warn('Not macOS: skipping Info.plist patch (dry run)');
 }

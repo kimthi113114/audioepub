@@ -4,7 +4,7 @@
  * Browsers cannot open Microsoft's speech WebSocket themselves (it requires an Origin and headers that
  * only a server can set), so the static site calls this Worker instead. Same API as the local server:
  *   POST /api/tts  { text, voice, rate, pitch }  ->  audio/mpeg
- *   GET  /api/tts?health=1                       ->  { ok:false, edge:true }  (no Kokoro / VieNeu here)
+ *   GET  /api/tts?health=1                       ->  { ok:false, edge:true }  (no VieNeu here)
  *
  * Deploy: see cloudflare/README.md. Set ALLOWED_ORIGINS (comma separated) so only your site can use it.
  */
@@ -136,7 +136,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: originOk ? 204 : 403, headers: cors });
 
     if (url.searchParams.get('health') === '1') {
-      return Response.json({ ok: false, worker: false, edge: true, kokoro_ready: false, vieneu_ready: false }, { headers: cors });
+      return Response.json({ ok: false, worker: false, edge: true, vieneu_ready: false }, { headers: cors });
     }
     // Only the configured sites may use this proxy (it is otherwise an open relay to Microsoft)
     if (!originOk) return new Response('Forbidden', { status: 403 });

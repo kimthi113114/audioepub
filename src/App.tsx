@@ -85,10 +85,6 @@ export const App: React.FC = () => {
     startSleepTimer,
     cancelSleepTimer,
     previewVoice,
-    isKokoroReady,
-    kokoroProgress,
-    isDownloadingKokoro,
-    downloadKokoroModel,
   } = useTTS({
     onChapterComplete: handleChapterComplete,
     onPlaybackCancelled: () => { autoPlayNextChapterRef.current = false; },
@@ -144,9 +140,8 @@ export const App: React.FC = () => {
   const serverFallbackDone = useRef<boolean>(false);
   useEffect(() => {
     if (serverFallbackDone.current || serverTTS !== false || vietnameseVoices.length === 0) return;
-    // Only voices that need the server are replaced (Edge / Kokoro / VieNeu). On-device ones keep working.
+    // Only voices that need the server are replaced (Edge / VieNeu). On-device ones keep working.
     const needsServer =
-      selectedVoiceURI.startsWith('kokoro:') ||
       selectedVoiceURI.startsWith('vieneu:') ||
       (/Neural$/.test(selectedVoiceURI) && !voices.some((v) => v.voiceURI === selectedVoiceURI));
     serverFallbackDone.current = true; // decide once per load; never fight a later manual choice
@@ -506,10 +501,6 @@ export const App: React.FC = () => {
             voices={voices}
             vietnameseVoices={vietnameseVoices}
             onPreviewVoice={previewVoice}
-            isKokoroReady={isKokoroReady}
-            kokoroProgress={kokoroProgress}
-            isDownloadingKokoro={isDownloadingKokoro}
-            onDownloadKokoroModel={downloadKokoroModel}
           />
 
           {/* Mobile Bottom Sheet Voice Drawer */}
@@ -519,10 +510,6 @@ export const App: React.FC = () => {
             voices={voices}
             vietnameseVoices={vietnameseVoices}
             onPreviewVoice={previewVoice}
-            isKokoroReady={isKokoroReady}
-            kokoroProgress={kokoroProgress}
-            isDownloadingKokoro={isDownloadingKokoro}
-            onDownloadKokoroModel={downloadKokoroModel}
           />
         </div>
       </AntdApp>

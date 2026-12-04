@@ -100,9 +100,7 @@ export const useSettingsStore = create<SettingsStore>()(
       setSpeechPitch: (speechPitch) => set({ speechPitch }),
       setVolume: (volume) => set({ volume }),
       setSelectedVoiceURI: (selectedVoiceURI) => {
-        if (selectedVoiceURI.startsWith('kokoro:')) {
-          set({ selectedVoiceURI, engineMode: 'kokoro', ttsEngine: 'kokoro' });
-        } else if (selectedVoiceURI.startsWith('vieneu:')) {
+        if (selectedVoiceURI.startsWith('vieneu:')) {
           set({ selectedVoiceURI, engineMode: 'vieneu', ttsEngine: 'vieneu' });
         } else if (
           selectedVoiceURI === 'vi-VN-HoaiMyNeural' ||
@@ -151,6 +149,22 @@ export const useSettingsStore = create<SettingsStore>()(
         merged.paddingX = clampPadding('paddingX', merged.paddingX);
         merged.paddingTop = clampPadding('paddingTop', merged.paddingTop);
         merged.paddingBottom = clampPadding('paddingBottom', merged.paddingBottom);
+        // Kokoro voices were removed: anyone who had one selected goes back to the default Edge voice
+        const legacy = merged as { engineMode: string; ttsEngine: string };
+        if (
+          merged.selectedVoiceURI?.startsWith('kokoro:') ||
+          legacy.engineMode === 'kokoro' ||
+          legacy.ttsEngine === 'kokoro'
+        ) {
+          merged.selectedVoiceURI = 'vi-VN-HoaiMyNeural';
+          merged.engineMode = 'edge';
+          merged.ttsEngine = 'edge';
+        }
+        try {
+          localStorage.removeItem('kokoro_model_downloaded');
+        } catch {
+          /* ignore */
+        }
         return merged;
       },
     }

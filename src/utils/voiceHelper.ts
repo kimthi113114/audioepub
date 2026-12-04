@@ -1,6 +1,5 @@
 import { getPiperVoiceById } from './piperVoices';
 import { getEdgeVoiceById } from '../services/edgeTTSService';
-import { getKokoroVoiceById } from '../services/kokoroClientService';
 import { getVieNeuVoiceById } from '../services/vieneuService';
 
 export function formatVoiceInfo(v: SpeechSynthesisVoice | string): {
@@ -20,17 +19,6 @@ export function formatVoiceInfo(v: SpeechSynthesisVoice | string): {
         color: edgeVoice.color,
         isNatural: true,
         isVN: edgeVoice.lang.startsWith('vi'),
-      };
-    }
-
-    const kokoroVoice = getKokoroVoiceById(v);
-    if (kokoroVoice) {
-      return {
-        displayName: kokoroVoice.name,
-        badge: kokoroVoice.badge,
-        color: kokoroVoice.color,
-        isNatural: true,
-        isVN: !kokoroVoice.region.includes('Quốc tế'),
       };
     }
 

@@ -5,6 +5,9 @@ on:
   push:
     tags: ['v*']
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -20,7 +23,9 @@ jobs:
         run: npm ci
 
       - name: Build web (static)
-        run: npm run build:static
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then export APP_VERSION="${GITHUB_REF_NAME#v}"; fi
+          npm run build:static
 
       - name: Generate iOS project
         run: |
@@ -53,3 +58,11 @@ jobs:
         with:
           name: AudioEpub-ipa
           path: out/AudioEpub.ipa
+
+      - name: Attach IPA to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "iOS build. In-app web updates: see AudioEpub-web zip."
+          gh release upload "$GITHUB_REF_NAME" out/AudioEpub.ipa --clobber

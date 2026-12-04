@@ -1,4 +1,4 @@
-// Standalone backend for Docker / any Linux box: the same /api/tts as the Vite dev server (Edge + VieNeu + Kokoro
+// Standalone backend for Docker / any Linux box: the same /api/tts as the Vite dev server (Edge + VieNeu
 // through the Python worker pool), plus an optional static copy of the web app when STATIC_DIR is set.
 import http from 'node:http';
 import fs from 'node:fs';

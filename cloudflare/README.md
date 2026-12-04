@@ -7,7 +7,7 @@ nên trang web gọi Worker, Worker gọi Microsoft rồi trả file mp3 về.
 - Miễn phí: gói Cloudflare Workers Free cho 100.000 yêu cầu mỗi ngày.
 - Chỉ trang trong `ALLOWED_ORIGINS` được dùng (mặc định `https://kimthi113114.github.io`), người lạ không dùng chung được.
 - Câu giống nhau được cache ở Cloudflare nên đọc lại không tốn yêu cầu.
-- Chỉ có giọng Edge. Kokoro, VieNeu vẫn cần server riêng (máy tính chạy `tts_worker.py`).
+- Chỉ có giọng Edge. VieNeu vẫn cần server riêng (máy tính chạy `tts_worker.py`).
 
 ## Cách 1: bảng điều khiển Cloudflare (không cần dòng lệnh)
 

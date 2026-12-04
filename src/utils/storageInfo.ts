@@ -120,11 +120,6 @@ export const clearVoiceModels = async (): Promise<void> => {
       }
     }
   }
-  try {
-    localStorage.removeItem('kokoro_model_downloaded');
-  } catch {
-    /* ignore */
-  }
 };
 
 export const clearTempData = (): void => clearAudioLog();

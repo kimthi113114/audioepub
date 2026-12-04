@@ -4,7 +4,7 @@
 AudioEpub là web app React DOM nên không chạy được trong Expo Go. Dùng Capacitor để bọc bản static (`dist-static`) thành app iOS native. File `.ipa` chưa ký được build miễn phí trên GitHub Actions (repo public `kimthi113114/audioepub`). Người dùng tự cài IPA lên iPhone, ký lại bằng Apple ID miễn phí (Sideloadly / AltStore / SideStore).
 
 - appId: `com.kimthi.audioepub`, appName: `AudioEpub`
-- Giọng server (Edge / Kokoro / VieNeu) gọi qua Tailscale HTTPS. URL do người dùng nhập trong phần cài đặt giọng đọc (`setTtsApiBase` trong `src/utils/apiBase.ts`).
+- Giọng server (Edge / VieNeu) gọi qua Tailscale HTTPS. URL do người dùng nhập trong phần cài đặt giọng đọc (`setTtsApiBase` trong `src/utils/apiBase.ts`).
 
 ## Phạm vi
 **Trong phạm vi**
@@ -33,8 +33,8 @@ AudioEpub là web app React DOM nên không chạy được trong Expo Go. Dùng
 1. `UIBackgroundModes = audio` trong Info.plist (đã có trong workflow).
 2. Đặt `AVAudioSession` category `.playback` và `setActive(true)` ngay khi app khởi động. Workflow chèn vài dòng Swift vào `ios/App/App/AppDelegate.swift` bằng `sed`. Nhờ đó audio phát được khi gạt công tắc im lặng và khi khóa màn hình, không phụ thuộc việc WebKit tự chọn category.
 3. Xử lý gián đoạn: lắng nghe `AVAudioSession.interruptionNotification` (cuộc gọi, Siri, báo thức) và kích hoạt lại session khi gián đoạn kết thúc (cũng chèn trong AppDelegate).
-4. JS không bị treo khi ở nền: đường phát chính là `new Audio` (Edge / Kokoro / VieNeu / Piper) cộng vòng im lặng. Rà soát chỗ chuyển câu và chuyển chương trong `useTTS.ts` để không có khoảng trống mà audio dừng hẳn. Kết quả rà soát: app dùng một phần tử `neuralAudio` duy nhất cho mọi câu, kèm vòng `silentAudio` và các handler `pause`/`visibilitychange` khôi phục, nên không cần sửa `useTTS.ts`.
-5. Giọng `system` (Web Speech): `speechSynthesis` trong WKWebView thường dừng khi app xuống nền. Đây là **giới hạn đã biết**. Khi nghe nền, dùng engine server (Edge / Kokoro / VieNeu) hoặc Piper. Native TTS (`AVSpeechSynthesizer` qua plugin) nằm ngoài phạm vi, chỉ làm nếu bạn yêu cầu.
+4. JS không bị treo khi ở nền: đường phát chính là `new Audio` (Edge / VieNeu / Piper) cộng vòng im lặng. Rà soát chỗ chuyển câu và chuyển chương trong `useTTS.ts` để không có khoảng trống mà audio dừng hẳn. Kết quả rà soát: app dùng một phần tử `neuralAudio` duy nhất cho mọi câu, kèm vòng `silentAudio` và các handler `pause`/`visibilitychange` khôi phục, nên không cần sửa `useTTS.ts`.
+5. Giọng `system` (Web Speech): `speechSynthesis` trong WKWebView thường dừng khi app xuống nền. Đây là **giới hạn đã biết**. Khi nghe nền, dùng engine server (Edge / VieNeu) hoặc Piper. Native TTS (`AVSpeechSynthesizer` qua plugin) nằm ngoài phạm vi, chỉ làm nếu bạn yêu cầu.
 
 **Giới hạn**: không thể đảm bảo tuyệt đối nếu chưa thử trên iPhone thật. Spec chỉ đảm bảo đủ điều kiện kỹ thuật, còn kết quả xác nhận bằng checklist bên dưới.
 

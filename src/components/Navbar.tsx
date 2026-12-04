@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Button, Space, Typography, Badge, Dropdown, type MenuProps } from 'antd';
 import {
   ArrowLeftOutlined,
@@ -11,9 +11,12 @@ import {
   MenuOutlined,
   BugOutlined,
   DatabaseOutlined,
+  CloudDownloadOutlined,
 } from '@ant-design/icons';
 import { useSettingsStore } from '../store/useSettingsStore';
 import type { SleepTimerState } from '../types';
+import { AppUpdateModal } from './AppUpdateModal';
+import { APP_VERSION, isNativeApp, useAvailableUpdate } from '../utils/appUpdate';
 
 const { Text } = Typography;
 
@@ -43,6 +46,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   sleepTimer,
 }) => {
   const { setTheme } = useSettingsStore();
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const availableUpdate = useAvailableUpdate();
+  const native = isNativeApp();
 
   const themeMenuItems: MenuProps['items'] = [
     {
@@ -98,6 +104,16 @@ export const Navbar: React.FC<NavbarProps> = ({
     ...(onOpenStorage
       ? [{ key: 'storage', icon: <DatabaseOutlined />, label: 'Bộ nhớ & cache', onClick: onOpenStorage }]
       : []),
+    ...(native
+      ? [
+          {
+            key: 'update',
+            icon: <CloudDownloadOutlined />,
+            label: availableUpdate ? `Cập nhật ứng dụng · có bản v${availableUpdate}` : `Cập nhật ứng dụng · v${APP_VERSION}`,
+            onClick: () => setUpdateOpen(true),
+          },
+        ]
+      : []),
     { key: 'ios', icon: <AppleOutlined />, label: 'Mẹo tối ưu iOS Safari', onClick: onOpenIOSGuide },
     ...(onOpenAudioLog
       ? [{ key: 'audiolog', icon: <BugOutlined />, label: 'Nhật ký âm thanh (gỡ lỗi)', onClick: onOpenAudioLog }]
@@ -105,6 +121,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   ];
 
   return (
+    <>
     <header
       style={{
         padding: '0 20px',
@@ -196,12 +213,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           <Dropdown menu={{ items: menuItems }} placement="bottomRight" trigger={['click']}>
-            <Badge dot={sleepTimer.isActive} color="#52c41a" offset={[-6, 6]}>
+            <Badge dot={sleepTimer.isActive || !!availableUpdate} color={availableUpdate ? '#1677ff' : '#52c41a'} offset={[-6, 6]}>
               <Button type="text" icon={<MenuOutlined />} aria-label="Menu" style={{ width: 40, height: 40, fontSize: 18 }} />
             </Badge>
           </Dropdown>
         </Space>
       </div>
     </header>
+    {native && <AppUpdateModal open={updateOpen} onClose={() => setUpdateOpen(false)} />}
+    </>
   );
 };

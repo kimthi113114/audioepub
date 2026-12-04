@@ -104,7 +104,7 @@ export function splitTextIntoSentences(text: string): string[] {
 }
 
 /**
- * Chuẩn hóa câu trước khi gửi vào bộ đọc TTS (đặc biệt là VieNeu / Edge-TTS / Kokoro):
+ * Chuẩn hóa câu trước khi gửi vào bộ đọc TTS (đặc biệt là VieNeu / Edge-TTS):
  * - Chuyển dấu ba chấm "..." hoặc "…" ở cuối câu thành dấu chấm "." để ngắt hơi tự nhiên
  * - Chuyển dấu ba chấm "..." hoặc "…" ở giữa câu thành dấu phẩy ", " để nghỉ nhịp tự nhiên
  * - Tránh việc AI đọc thành tiếng "chấm chấm chấm" hoặc tạo tiếng khựng glitch

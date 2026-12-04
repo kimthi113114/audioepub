@@ -18,4 +18,4 @@ export const useServerAvailable = (): boolean | null =>
     () => status
   );
 
-export const SERVER_TABS = ['edge', 'kokoro', 'vieneu'];
+export const SERVER_TABS = ['edge', 'vieneu'];

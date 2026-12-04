@@ -102,3 +102,15 @@ test('LookaheadQueue.clear() cancels queued serial work and frees the slots', as
   assert.ok(fresh.startsWith('blob:'));
   queue.clear();
 });
+
+test('version helpers: ordering, v-prefix, suffix and native revision', async () => {
+  const { compareVersions, isNewerVersion, nativeRevisionOf } = await import('../src/utils/versionCompare.ts');
+  assert.equal(compareVersions('0.2.0', '0.1.9'), 1);
+  assert.equal(compareVersions('v0.2.0', '0.2'), 0);
+  assert.equal(compareVersions('0.10.0', '0.9.0'), 1); // numeric, not lexicographic
+  assert.equal(isNewerVersion('0.2.1', '0.2.1-dev'), false);
+  assert.equal(isNewerVersion('0.3.0', '0.2.9'), true);
+  assert.equal(isNewerVersion('0.2.0', 'dev'), true);
+  assert.equal(nativeRevisionOf('1.0.3'), 3);
+  assert.equal(nativeRevisionOf('1.0'), 0);
+});

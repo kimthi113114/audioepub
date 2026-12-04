@@ -108,14 +108,22 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     try {
+      // The app probes this to decide whether server voices exist (keep in sync with server/ttsMiddleware.js).
+      if (url.searchParams.get('health') === '1') {
+        res.setHeader('Content-Type', 'application/json');
+        return res.end(JSON.stringify({ ok: true, worker: false, vieneu_ready: false }));
+      }
+
       let text = '';
       let voice = 'vi-VN-HoaiMyNeural';
+      let engine = 'edge';
       let rate = 1.0;
       let pitch = 1.0;
 
       if (req.method === 'GET') {
         text = url.searchParams.get('text') || '';
         voice = url.searchParams.get('voice') || 'vi-VN-HoaiMyNeural';
+        engine = url.searchParams.get('engine') || 'edge';
         rate = parseFloat(url.searchParams.get('rate') || '1.0');
         pitch = parseFloat(url.searchParams.get('pitch') || '1.0');
       } else if (req.method === 'POST') {
@@ -124,8 +132,15 @@ const server = http.createServer(async (req, res) => {
         const data = JSON.parse(Buffer.concat(buffers).toString('utf8') || '{}');
         text = data.text || '';
         voice = data.voice || 'vi-VN-HoaiMyNeural';
+        engine = data.engine || 'edge';
         rate = data.rate !== undefined ? parseFloat(data.rate) : 1.0;
         pitch = data.pitch !== undefined ? parseFloat(data.pitch) : 1.0;
+      }
+
+      // This server only has Edge voices; VieNeu needs the Python worker behind the Vite middleware.
+      if (engine !== 'edge' || /^(kokoro|vieneu):/i.test(voice)) {
+        res.statusCode = 400;
+        return res.end('Only Edge voices are available on this server');
       }
 
       let cleanText = text.trim();

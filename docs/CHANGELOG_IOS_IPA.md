@@ -5,6 +5,19 @@ Mỗi version một mục. Các sửa chưa phát hành ghi ở "Chưa phát hà
 ## Chưa phát hành
 (trống)
 
+## v0.2.0 (bản đầu có nút cập nhật, cài IPA lại đúng một lần)
+- **Cập nhật ứng dụng bằng nút, không build lại IPA** (xem [SPEC_OTA_LIVE_UPDATE.md](SPEC_OTA_LIVE_UPDATE.md)).
+  - Thêm plugin `@capgo/capacitor-updater` (chế độ thủ công, không dùng đám mây Capgo), cấu hình trong `capacitor.config.ts`.
+  - Menu mới "Cập nhật ứng dụng · v<phiên bản>" (chỉ trong app iOS) với nút Kiểm tra và Cập nhật ngay, thanh tiến độ; chấm xanh trên nút menu khi có bản mới (kiểm tra lặng lẽ 4 giây sau khi mở app). Giao diện: `AppUpdateModal.tsx`, `Navbar.tsx`; logic: `src/utils/appUpdate.ts`, `versionCompare.ts` (có kiểm thử).
+  - CI: workflow mới `web-bundle.yml` (Ubuntu) đăng `AudioEpub-web-<version>.zip` và `latest.json` lên GitHub Release cho mỗi tag; workflow IPA đính IPA vào cùng Release và nhúng `APP_VERSION` theo tag. `vite.config.ts` thêm `__APP_VERSION__` và `__NATIVE_REVISION__`.
+  - `package.json` có `nativeRevision` (tăng khi thay đổi phần native). CI ghi vào `CFBundleShortVersionString = 1.0.<nativeRevision>`; app từ chối cài bản web cần native mới hơn và báo cài lại IPA.
+  - Cần build và cài IPA đúng một lần để đưa plugin vào (đề xuất tag `v0.2.0`). Chưa kiểm chứng trên iPhone thật, và chưa kiểm chứng `cap sync` trên CI. Chứng chỉ ký miễn phí vẫn hết hạn sau 7 ngày.
+- **Bỏ giọng Kokoro** (theo yêu cầu).
+  - Client: xoá tab và engine Kokoro, `kokoroClientService.ts`, phần tải model/đọc trước/nghe thử/MediaSession trong `useTTS.ts`, kiểu `KokoroVoiceItem`; `SERVER_TABS` còn `edge`, `vieneu`. Gỡ gói `kokoro-js`.
+  - Di trú cài đặt đã lưu (`merge` trong `useSettingsStore.ts`): người đang chọn giọng `kokoro:` hoặc engine `kokoro` tự chuyển về Edge `vi-VN-HoaiMyNeural`, giữ nguyên các cài đặt khác (đã thử nạp cài đặt giả lập).
+  - Server: bỏ toàn bộ Kokoro trong `tts_worker.py` (engine mặc định là `vieneu`) và `ttsMiddleware.js`; yêu cầu Kokoro trả 400 ngay với thông báo rõ. Health không còn `kokoro_ready`. `server.cjs`, `cloudflare/*`, `docker/server.mjs`, tài liệu đã dọn.
+  - Kết quả đo sau khi gỡ: mỗi worker từ khoảng 2,2 GB xuống 1,28 GB RAM (hai worker tiết kiệm khoảng 1,9 GB), khởi động nhanh hơn. Qua server thật: Edge 200 (khoảng 0,5–1 giây), VieNeu 200 (khoảng 1,4–2,5 giây), Kokoro 400.
+
 ## v0.1.6
 - **VieNeu nâng cao (Turbo) không theo kịp khi nghe tốc độ 2.0; muốn đọc trước 5 câu thay vì 2.**
   - Nguyên nhân: tốc độ nghe do app tăng bằng `audio.playbackRate`, server luôn tổng hợp ở tốc độ thường. Ở 2.0 server phải tổng hợp nhanh hơn 2 lần thời lượng âm thanh, nhưng một worker Turbo trên CPU 8 nhân chỉ đạt khoảng 1,3–1,4 lần.

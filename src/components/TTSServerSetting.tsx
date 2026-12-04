@@ -29,7 +29,7 @@ export const TTSServerSetting: React.FC = () => {
         Máy chủ giọng AI (tuỳ chọn)
       </Text>
       <Text type="secondary" style={{ fontSize: 11, display: 'block', margin: '2px 0 6px' }}>
-        Dán địa chỉ server của bạn qua Tailscale (ví dụ https://may-tinh.tailnet.ts.net) để mở giọng Edge / Kokoro /
+        Dán địa chỉ server của bạn qua Tailscale (ví dụ https://may-tinh.tailnet.ts.net) để mở giọng Edge /
         VieNeu, hoặc địa chỉ Cloudflare Worker (https://audioepub-tts.xxx.workers.dev) để dùng giọng Hoài My / Nam Minh.
         Để trống nếu app chạy cùng server.
       </Text>

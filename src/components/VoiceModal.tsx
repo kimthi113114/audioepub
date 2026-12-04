@@ -10,7 +10,6 @@ import {
   Input,
   Alert,
   Card,
-  Progress,
   message,
 } from 'antd';
 import {
@@ -25,16 +24,11 @@ import {
   SoundOutlined,
   StarFilled,
   GlobalOutlined,
-  LoadingOutlined,
-  ThunderboltFilled,
-  CloudDownloadOutlined,
-  CheckCircleFilled,
   FireFilled,
 } from '@ant-design/icons';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { formatVoiceInfo } from '../utils/voiceHelper';
 import { EDGE_VOICES } from '../services/edgeTTSService';
-import { KOKORO_VOICES } from '../services/kokoroClientService';
 import { getVieNeuVoices } from '../services/vieneuService';
 import { TTSServerSetting } from './TTSServerSetting';
 import { VieNeuModeSwitch } from './VieNeuModeSwitch';
@@ -47,10 +41,6 @@ interface VoiceModalProps {
   voices: SpeechSynthesisVoice[];
   vietnameseVoices: SpeechSynthesisVoice[];
   onPreviewVoice: (voiceURI: string, sampleText?: string) => void;
-  isKokoroReady?: boolean;
-  kokoroProgress?: number;
-  isDownloadingKokoro?: boolean;
-  onDownloadKokoroModel?: (onProgress?: (percent: number) => void) => Promise<void>;
 }
 
 /** The fields the three server-voice lists share. */
@@ -73,9 +63,8 @@ interface RowAccent {
   recommended: string;
 }
 
-const ACCENTS: Record<'edge' | 'kokoro' | 'vieneu', RowAccent> = {
+const ACCENTS: Record<'edge' | 'vieneu', RowAccent> = {
   edge: { bg: 'var(--primary-soft)', border: 'var(--primary)', recommended: 'gold' },
-  kokoro: { bg: 'var(--primary-soft)', border: 'var(--primary)', recommended: 'magenta' },
   vieneu: { bg: 'var(--primary-soft)', border: 'var(--primary)', recommended: 'cyan' },
 };
 
@@ -263,10 +252,6 @@ const VoiceModalImpl: React.FC<VoiceModalProps> = ({
   voices,
   vietnameseVoices,
   onPreviewVoice,
-  isKokoroReady = false,
-  kokoroProgress = 0,
-  isDownloadingKokoro = false,
-  onDownloadKokoroModel,
 }) => {
   const serverAvailable = useServerAvailable();
   const {
@@ -281,7 +266,6 @@ const VoiceModalImpl: React.FC<VoiceModalProps> = ({
 
   // Search filter states
   const [edgeSearch, setEdgeSearch] = useState<string>('');
-  const [kokoroSearch, setKokoroSearch] = useState<string>('');
   const [vieneuSearch, setVieNeuSearch] = useState<string>('');
   const [systemSearch, setSystemSearch] = useState<string>('');
 
@@ -297,19 +281,6 @@ const VoiceModalImpl: React.FC<VoiceModalProps> = ({
         v.description.toLowerCase().includes(q)
     );
   }, [edgeSearch]);
-
-  // Filter Kokoro Voices
-  const filteredKokoroVoices = useMemo(() => {
-    if (!kokoroSearch.trim()) return KOKORO_VOICES;
-    const q = kokoroSearch.toLowerCase().trim();
-    return KOKORO_VOICES.filter(
-      (v) =>
-        v.name.toLowerCase().includes(q) ||
-        v.region.toLowerCase().includes(q) ||
-        v.badge.toLowerCase().includes(q) ||
-        v.description.toLowerCase().includes(q)
-    );
-  }, [kokoroSearch]);
 
   // Filter VieNeu Voices
   const vieneuMode = useSettingsStore((st) => st.vieneuMode);
@@ -365,14 +336,6 @@ const VoiceModalImpl: React.FC<VoiceModalProps> = ({
     onPreviewVoice(voice.id, sample);
   }, [markPreviewing, onPreviewVoice]);
 
-  const handlePreviewKokoroVoice = useCallback((voice: RowVoice) => {
-    markPreviewing(voice.id, 4500);
-    const sample = voice.id.includes('af_heart')
-      ? `Hello! I am Heart from Kokoro-82M, running 100% inside your browser.`
-      : `Xin chào! Tôi là ${voice.shortName}, giọng đọc Kokoro AI chạy trực tiếp 100% trên trình duyệt của bạn.`;
-    onPreviewVoice(voice.id, sample);
-  }, [markPreviewing, onPreviewVoice]);
-
   const handlePreviewVieNeuVoice = useCallback((voice: RowVoice) => {
     markPreviewing(voice.id, 4500);
     const sample = `Xin chào! Tôi là ${voice.shortName}, giọng đọc VieNeu 48 kilô héc độ nét cao, truyền cảm hứng cho từng trang sách.`;
@@ -391,14 +354,6 @@ const VoiceModalImpl: React.FC<VoiceModalProps> = ({
     setSelectedVoiceURI(voice.id);
     setTtsEngine('edge');
     setEngineMode('edge');
-    message.success(`Đã chọn: ${voice.name}`);
-    onClose();
-  }, [setSelectedVoiceURI, setTtsEngine, setEngineMode, onClose]);
-
-  const handleSelectKokoroVoice = useCallback((voice: RowVoice) => {
-    setSelectedVoiceURI(voice.id);
-    setTtsEngine('kokoro');
-    setEngineMode('kokoro');
     message.success(`Đã chọn: ${voice.name}`);
     onClose();
   }, [setSelectedVoiceURI, setTtsEngine, setEngineMode, onClose]);
@@ -447,7 +402,7 @@ const VoiceModalImpl: React.FC<VoiceModalProps> = ({
               Trung Tâm Giọng Đọc Sách
             </div>
             <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 400 }}>
-              Công nghệ TTS Đa Động Cơ • Studio Neural 24kHz • Kokoro WebGPU Client • VieNeu 48kHz
+              Công nghệ TTS Đa Động Cơ • Studio Neural 24kHz • VieNeu 48kHz
             </div>
           </div>
         </div>
@@ -529,139 +484,7 @@ const VoiceModalImpl: React.FC<VoiceModalProps> = ({
             ),
           },
 
-          // TAB 2: KOKORO TTS (100% CLIENT-SIDE WEBGPU/WASM)
-          {
-            key: 'kokoro',
-            label: (
-              <span style={{ fontSize: 14, fontWeight: 600 }}>
-                🌸 Kokoro AI (100% Client-side)
-              </span>
-            ),
-            children: (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <Card
-                  size="small"
-                  style={{
-                    background: 'var(--surface-alt)',
-                    borderColor: 'var(--border)',
-                    borderRadius: 10,
-                  }}
-                >
-                  <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <ThunderboltFilled style={{ color: 'var(--primary)', fontSize: 18 }} />
-                        <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 14 }}>
-                          Kokoro-82M ONNX (100% In-Browser WebGPU)
-                        </span>
-                      </div>
-                      <Space size={6}>
-                        {isKokoroReady ? (
-                          <Tag icon={<CheckCircleFilled />} color="success" style={{ fontWeight: 600, borderRadius: 10 }}>
-                            Đã sẵn sàng trên máy (WebGPU)
-                          </Tag>
-                        ) : (
-                          <Tag color="magenta" style={{ fontWeight: 600, borderRadius: 10 }}>
-                            Mô hình ~85MB
-                          </Tag>
-                        )}
-                        <Tag color="blue" style={{ borderRadius: 10 }}>
-                          Chạy Offline 100%
-                        </Tag>
-                      </Space>
-                    </div>
-
-                    <Text style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      Công nghệ WebGPU/WASM đưa trí tuệ nhân tạo chạy hoàn toàn bên trong trình duyệt máy khách (Client-side). Không gửi văn bản ra ngoài máy chủ, hoàn toàn riêng tư, đọc sách ngay cả khi máy bay không có mạng internet.
-                    </Text>
-
-                    {/* Download Card if not downloaded */}
-                    {!isKokoroReady && (
-                      <div
-                        style={{
-                          marginTop: 6,
-                          padding: '10px 14px',
-                          background: 'var(--surface)',
-                          borderRadius: 8,
-                          border: '1px solid var(--border)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 12,
-                        }}
-                      >
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>
-                            Tải mô hình Kokoro (~85MB) về trình duyệt
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                            Chỉ tải một lần duy nhất, mô hình được lưu vĩnh viễn trong CacheStorage.
-                          </div>
-                          {isDownloadingKokoro && (
-                            <Progress
-                              percent={kokoroProgress}
-                              size="small"
-                              status="active"
-                              strokeColor="var(--primary)"
-                              style={{ marginTop: 6 }}
-                            />
-                          )}
-                        </div>
-
-                        <Button
-                          type="primary"
-                          icon={isDownloadingKokoro ? <LoadingOutlined /> : <CloudDownloadOutlined />}
-                          loading={isDownloadingKokoro}
-                          onClick={() => {
-                            if (onDownloadKokoroModel) {
-                              onDownloadKokoroModel().then(() => {
-                                message.success('Đã nạp xong mô hình Kokoro vào máy!');
-                              }).catch(() => {
-                                message.error('Không thể tải mô hình Kokoro. Vui lòng thử lại!');
-                              });
-                            }
-                          }}
-                          style={{
-                            background: 'var(--primary)',
-                            border: 'none',
-                            fontWeight: 600,
-                            borderRadius: 6,
-                          }}
-                        >
-                          {isDownloadingKokoro ? `Đang tải ${kokoroProgress}%` : 'Tải mô hình (85MB)'}
-                        </Button>
-                      </div>
-                    )}
-                  </Space>
-                </Card>
-
-                <Input.Search
-                  placeholder="Tìm kiếm giọng Kokoro (Diễm Trinh, Mai Linh, Hưng Thịnh...)"
-                  allowClear
-                  value={kokoroSearch}
-                  onChange={(e) => setKokoroSearch(e.target.value)}
-                  style={{ borderRadius: 8 }}
-                />
-
-                <div>
-                  {filteredKokoroVoices.length === 0 && <div style={EMPTY_STYLE}>Không tìm thấy giọng phù hợp</div>}
-                  {filteredKokoroVoices.map((voice) => (
-                    <VoiceRow
-                      key={voice.id}
-                      voice={voice}
-                      accent={ACCENTS.kokoro}
-                      isSelected={selectedVoiceURI === voice.id}
-                      isPreviewing={previewingURI === voice.id}
-                      onPreview={handlePreviewKokoroVoice}
-                      onSelect={handleSelectKokoroVoice}
-                    />
-                  ))}
-                </div>
-              </div>
-            ),
-          },
-
-          // TAB 3: VIENEU-TTS (48KHZ ULTRA HD)
+          // TAB 2: VIENEU-TTS (48KHZ ULTRA HD)
           {
             key: 'vieneu',
             label: (
@@ -726,7 +549,7 @@ const VoiceModalImpl: React.FC<VoiceModalProps> = ({
             ),
           },
 
-          // TAB 4: SYSTEM WEB SPEECH VOICES
+          // TAB 3: SYSTEM WEB SPEECH VOICES
           {
             key: 'system',
             label: (

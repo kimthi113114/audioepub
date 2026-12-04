@@ -6,11 +6,18 @@ import { fileURLToPath } from 'url'
 import { createTTSMiddleware } from './server/ttsMiddleware.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'))
 
 // https://vite.dev/config/
 export default defineConfig({
   // Relative asset URLs: the same build works at a domain root and under a sub-path (GitHub Pages)
   base: './',
+  define: {
+    // CI sets APP_VERSION from the git tag; the in-app updater compares it with the published bundle
+    __APP_VERSION__: JSON.stringify(process.env.APP_VERSION || `${pkg.version}-dev`),
+    // Native shell revision this web build needs (package.json nativeRevision; bump when native code changes)
+    __NATIVE_REVISION__: JSON.stringify(pkg.nativeRevision ?? 1),
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,
