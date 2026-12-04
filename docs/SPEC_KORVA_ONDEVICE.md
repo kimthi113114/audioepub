@@ -44,6 +44,9 @@ Python gốc, 4 luồng, đoạn văn khoảng 21 giây:
 - Tải model trọn vẹn (kiểm tra SHA-256) rồi tạo âm thanh trong Chromium và WebKit (Playwright); trong trình duyệt giả lập iPhone: mở tab, tải, nghe thử, đọc một chương mẫu 4 câu liên tiếp, đường lỗi khi model bị xóa.
 - `tsc`, `oxlint`, `test-tts-recovery`, `test-korva` (17 đạt) và `qa-mobile-recovery` (đạt toàn bộ).
 
+## Cập nhật 04/12/2026: plugin native tạm tắt
+Lần biên dịch thử `ios-check-1` thất bại vì gói `microsoft/onnxruntime-swift-package-manager` (và `microsoft/onnxruntime`) trả 404 trên GitHub. Không dùng fork của người lạ. Plugin `plugins/korva-ort/` vẫn nằm trong repo nhưng **không còn là dependency** (`package.json`) nên không vào bản build; app chạy Korva bằng đường Web Worker. Bật lại bằng cách thêm `"korva-ort": "file:plugins/korva-ort"` khi có nguồn ONNX Runtime iOS đáng tin. Hệ quả: v0.3.0 không cần cài lại IPA, cập nhật qua nút trong app.
+
 ## Chưa kiểm chứng
 - **Toàn bộ trên iPhone thật:** tốc độ, RAM, khóa màn hình, tải 382 MB, mở khóa âm thanh khi nghe thử.
 - **Mã Swift của plugin chưa được biên dịch** (cần máy macOS; kiểm tra bằng thẻ `ios-check-*`) và API ONNX Runtime Swift dùng theo tài liệu, chưa chạy.

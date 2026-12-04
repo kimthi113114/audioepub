@@ -22,7 +22,6 @@
     "dayjs": "^1.11.23",
     "dexie": "^4.4.6",
     "epubjs": "^0.3.93",
-    "korva-ort": "file:plugins/korva-ort",
     "msedge-tts": "^2.1.0",
     "onnxruntime-web": "^1.30.0",
     "react": "^19.2.8",

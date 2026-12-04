@@ -33,12 +33,6 @@ jobs:
           npx cap add ios
           npx cap sync ios
 
-      - name: Check the native plugins are wired into the Xcode project
-        run: |
-          echo "--- plugin references:"
-          grep -rn "korva-ort\|KorvaOrt" ios/App --include=Package.swift --include=*.pbxproj 2>/dev/null | head -10 || true
-          grep -rq "korva-ort\|KorvaOrt" ios/App --include=Package.swift --include=*.pbxproj || { echo "KorvaOrt plugin is not part of the iOS project"; exit 1; }
-
       - name: Set app icon
         run: node scripts/make-ios-icon.mjs
 
