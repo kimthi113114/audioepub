@@ -2,7 +2,7 @@
 
 Mỗi version một mục. Các sửa chưa phát hành ghi ở "Chưa phát hành" cho tới khi được bảo "up bản mới". Spec gốc: [SPEC_IOS_CAPACITOR_IPA.md](SPEC_IOS_CAPACITOR_IPA.md).
 
-## Chưa phát hành
+## v0.3.0 (KorvaTTS trên máy, cập nhật bằng nút, không cần cài lại IPA)
 - **Backend đóng gói Docker, đã đẩy lên Docker Hub** (xem [SPEC_BACKEND_DOCKER.md](SPEC_BACKEND_DOCKER.md), [PROMPT_UBUNTU_SETUP.md](PROMPT_UBUNTU_SETUP.md)).
   - Image `kimthi2610/audioepub-tts` (tag `0.2.0` và `latest`, khoảng 3 GB, chỉ CPU, linux/amd64): `docker/Dockerfile`, `docker/server.mjs` (đã có), `docker/compose.yml`, `docker/bench.py`, `.dockerignore`. Torch bản CPU (`torch==2.14.1+cpu`), `vieneu==3.8.3`; model tải lúc chạy lần đầu và nằm trong volume.
   - Đã chạy thử container trên máy này: lên `healthy` sau khoảng 20 giây (dùng chung cache model), Edge 200, VieNeu 200, Kokoro 400, CORS đạt.
